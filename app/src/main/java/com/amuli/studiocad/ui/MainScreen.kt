@@ -7,6 +7,6 @@ import androidx.compose.ui.Modifier
 @Composable
 fun MainScreen() {
     Box(modifier = Modifier.fillMaxSize()) {
-        HomeScreen()
+        MainNavigation()
     }
 }
