@@ -1,0 +1,26 @@
+nano 
+app/src/main/java/com/amuli/studiocad/model/SizeTable.kt 
+nano 
+app/src/main/java/com/amuli/studiocad/model/Fabric.kt 
+nano 
+app/src/main/java/com/amuli/studiocad/model/PatternPiece.kt 
+nano 
+app/src/main/java/com/amuli/studiocad/cad/BezierNode.kt 
+nano 
+app/src/main/java/com/amuli/studiocad/cad/GrainLine.kt 
+nano 
+app/src/main/java/com/amuli/studiocad/parametric/ChildrenSizeCurves.kt 
+nano 
+app/src/main/java/com/amuli/studiocad/parametric/BasePatternGenerator.kt 
+nano 
+app/src/main/java/com/amuli/studiocad/mannequin/Mannequin25D.kt
+nano app/src/main/java/com/amuli/studiocad/nesting/AutoNestingEngine.kt
+nano app/src/main/java/com/amuli/studiocad/export/PDFExporter.kt
+nano app/src/main/java/com/amuli/studiocad/ui/MainScreen.kt
+
+# GUARDAR Y SUBIR A GITHUB
+git add .
+git commit -m "Agregando código fuente Kotlin completo"
+git push
+
+
