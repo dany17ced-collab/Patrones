@@ -11,6 +11,6 @@ import androidx.compose.ui Modifier
 @Composable
 fun SupplierScreen() {
     Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text = "🏭 Proveedores de Tela")
+        Text(text = "🏭 Proveedores")
     }
 }
