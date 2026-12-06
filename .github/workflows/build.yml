@@ -18,17 +18,15 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Borrar gradlew dañado
-        run: rm -f gradlew gradlew.bat
-
-      - name: Descargar Gradle Wrapper oficial
+      - name: Descargar el Gradle Wrapper OFICIAL completo
         run: |
           wget https://raw.githubusercontent.com/gradle/gradle/master/gradlew
           wget https://raw.githubusercontent.com/gradle/gradle/master/gradlew.bat
           mkdir -p gradle/wrapper
           wget https://raw.githubusercontent.com/gradle/gradle/master/gradle/wrapper/gradle-wrapper.properties
+          wget https://raw.githubusercontent.com/gradle/gradle/master/gradle/wrapper/gradle-wrapper.jar
 
-      - name: Dar permisos
+      - name: Dar permisos de ejecución
         run: chmod +x gradlew
 
       - name: Compilar APK Debug
