@@ -18,16 +18,7 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Descargar Gradle 8.2
-        run: |
-          wget https://services.gradle.org/distributions/gradle-8.2-bin.zip
-          unzip -q gradle-8.2-bin.zip
-          export PATH=$PWD/gradle-8.2/bin:$PATH
-
-      - name: GENERAR GRADLE WRAPPER OFICIAL
-        run: gradle wrapper
-
-      - name: Dar permisos
+      - name: Dar permisos al wrapper
         run: chmod +x ./gradlew
 
       - name: Compilar APK Debug
