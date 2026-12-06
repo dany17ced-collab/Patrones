@@ -5,5 +5,6 @@ data class Measurements(
     val waist: Double = 0.0,
     val hip: Double = 0.0,
     val shoulder: Double = 0.0,
-    val sleeve: Double = 0.0
+    val sleeve: Double = 0.0,
+    val neck: Double = 0.0
 )

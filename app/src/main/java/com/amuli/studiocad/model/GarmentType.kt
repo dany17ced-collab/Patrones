@@ -1,7 +1,5 @@
 package com.amuli.studiocad.model
 
-data class GarmentType(
-    val id: Int,
-    val name: String,
-    val icon: String
-)
+enum class GarmentType {
+    BLOUSE, PANTS, SKIRT, DRESS, SHIRT
+}
