@@ -18,10 +18,11 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Usar acción oficial de Gradle para compilar
-        uses: gradle/gradle-build-action@v3
-        with:
-          arguments: assembleDebug
+      - name: Dar permisos de ejecución a gradlew
+        run: chmod +x ./gradlew
+
+      - name: Compilar APK Debug
+        run: ./gradlew assembleDebug
 
       - name: Subir el APK como artefacto
         uses: actions/upload-artifact@v4
