@@ -18,14 +18,17 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Instalar Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Instalar Gradle
+        run: sudo apt install gradle
 
-      - name: Usar la acción oficial de setup-gradle
-        uses: gradle/actions/setup-gradle@v3
+      - name: GENERAR GRADLE WRAPPER OFICIAL
+        run: gradle wrapper
+
+      - name: Dar permisos
+        run: chmod +x ./gradlew
 
       - name: Compilar APK Debug
-        run: gradle assembleDebug
+        run: ./gradlew assembleDebug
 
       - name: Subir el APK como artefacto
         uses: actions/upload-artifact@v4
