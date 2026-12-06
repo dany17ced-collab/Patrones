@@ -18,8 +18,18 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Dar permisos de ejecución a gradlew
-        run: chmod +x ./gradlew
+      - name: Borrar gradlew dañado
+        run: rm -f gradlew gradlew.bat
+
+      - name: Descargar Gradle Wrapper oficial
+        run: |
+          wget https://raw.githubusercontent.com/gradle/gradle/master/gradlew
+          wget https://raw.githubusercontent.com/gradle/gradle/master/gradlew.bat
+          mkdir -p gradle/wrapper
+          wget https://raw.githubusercontent.com/gradle/gradle/master/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Dar permisos
+        run: chmod +x gradlew
 
       - name: Compilar APK Debug
         run: ./gradlew assembleDebug
