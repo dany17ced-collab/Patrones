@@ -1,7 +1,8 @@
 package com.amuli.studiocad.model
 
 data class SizeChart(
+    val id: String,
     val sizeName: String,
-    val minChest: Double,
-    val maxChest: Double
+    val chest: Double,
+    val waist: Double
 )
