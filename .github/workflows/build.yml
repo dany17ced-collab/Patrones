@@ -18,14 +18,10 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Descargar Gradle Wrapper oficial
-        run: |
-          wget https://services.gradle.org/distributions/gradle-8.2-bin.zip
-          unzip gradle-8.2-bin.zip
-          cp -r gradle-8.2/* .
-
-      - name: Compilar APK Debug
-        run: ./gradlew assembleDebug
+      - name: Usar acción oficial de Gradle para compilar
+        uses: gradle/gradle-build-action@v3
+        with:
+          arguments: assembleDebug
 
       - name: Subir el APK como artefacto
         uses: actions/upload-artifact@v4
