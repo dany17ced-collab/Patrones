@@ -1,9 +1,9 @@
-name: Build & Publish to GitHub Releases
+name: Build Android APK
 
 on:
   push:
-    tags:
-      - 'v*'
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   build:
@@ -18,13 +18,17 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Dar permisos a Gradle
-        run: chmod +x gradlew
+      - name: Descargar Gradle Wrapper oficial
+        run: |
+          wget https://services.gradle.org/distributions/gradle-8.2-bin.zip
+          unzip gradle-8.2-bin.zip
+          cp -r gradle-8.2/* .
 
-      - name: Compilar APK Release
-        run: ./gradlew assembleRelease
+      - name: Compilar APK Debug
+        run: ./gradlew assembleDebug
 
-      - name: Subir APK a GitHub Release
-        uses: softprops/action-gh-release@v2
+      - name: Subir el APK como artefacto
+        uses: actions/upload-artifact@v4
         with:
-          files: app/build/outputs/apk/release/app-release.apk
+          name: app-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
