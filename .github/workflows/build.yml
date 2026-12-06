@@ -18,11 +18,13 @@ jobs:
           java-version: '17'
           distribution: 'temurin'
 
-      - name: Dar permisos al wrapper
-        run: chmod +x ./gradlew
+      - name: Configurar Gradle 8.2
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.2'
 
       - name: Compilar APK Debug
-        run: ./gradlew assembleDebug
+        run: gradle assembleDebug --stacktrace
 
       - name: Subir el APK como artefacto
         uses: actions/upload-artifact@v4
