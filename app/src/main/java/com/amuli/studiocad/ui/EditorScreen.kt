@@ -1,0 +1,617 @@
+package com.amuli.studiocad.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.amuli.studiocad.cad.Geo
+import com.amuli.studiocad.cad.GrainLine
+import com.amuli.studiocad.cad.Mark
+import com.amuli.studiocad.cad.MarkKind
+import com.amuli.studiocad.cad.Notch
+import com.amuli.studiocad.cad.PatternPiece
+import com.amuli.studiocad.cad.PieceOps
+import com.amuli.studiocad.cad.Pt
+import com.amuli.studiocad.mannequin.label
+import com.amuli.studiocad.model.AppStore
+import kotlin.math.floor
+import kotlin.math.min
+import kotlin.math.sqrt
+
+enum class EdMode(val label: String) {
+    MOVE("Mover"),
+    ADD("+ Nodo"),
+    DEL("− Nodo"),
+    NOTCH("Piquete"),
+    MARK("Marca"),
+    SEAM("Margen"),
+    GRAIN("Hilo")
+}
+
+class EditorState(initial: PatternPiece) {
+    var piece by mutableStateOf(initial)
+    private val undo = ArrayList<PatternPiece>()
+    private val redo = ArrayList<PatternPiece>()
+    var mode by mutableStateOf(EdMode.MOVE)
+    var selNode by mutableStateOf(-1)
+    var selEdge by mutableStateOf(-1)
+    var markKind by mutableStateOf(MarkKind.BUTTON)
+    var scale by mutableStateOf(0f)
+    var ox by mutableStateOf(0f)
+    var oy by mutableStateOf(0f)
+    var cw = 0f
+    var ch = 0f
+    var drag = 0
+    var msg by mutableStateOf("")
+
+    fun toScreen(p: Pt): Offset = Offset(ox + p.x.toFloat() * scale, oy + p.y.toFloat() * scale)
+    fun toScreenXY(x: Double, y: Double): Offset = Offset(ox + x.toFloat() * scale, oy + y.toFloat() * scale)
+    fun toWorld(o: Offset): Pt = Pt(((o.x - ox) / scale).toDouble(), ((o.y - oy) / scale).toDouble())
+
+    fun fit() {
+        val poly = piece.cutPolygon(true, 10)
+        if (poly.size < 3 || cw <= 0f || ch <= 0f) return
+        val b = Geo.bounds(poly)
+        val w = if (b.w < 1.0) 1.0 else b.w
+        val h = if (b.h < 1.0) 1.0 else b.h
+        val s = min((cw - 48f) / w.toFloat(), (ch - 48f) / h.toFloat())
+        scale = s
+        ox = (cw - w.toFloat() * s) / 2f - b.minX.toFloat() * s
+        oy = (ch - h.toFloat() * s) / 2f - b.minY.toFloat() * s
+    }
+
+    fun zoom(f: Float) {
+        val cx = cw / 2f
+        val cy = ch / 2f
+        ox = cx - (cx - ox) * f
+        oy = cy - (cy - oy) * f
+        scale *= f
+    }
+
+    fun commit(np: PatternPiece) {
+        undo.add(piece)
+        if (undo.size > 60) undo.removeAt(0)
+        redo.clear()
+        piece = np
+    }
+
+    fun push() {
+        undo.add(piece)
+        if (undo.size > 60) undo.removeAt(0)
+        redo.clear()
+    }
+
+    fun doUndo() {
+        if (undo.isEmpty()) return
+        redo.add(piece)
+        piece = undo.removeAt(undo.size - 1)
+        selNode = -1
+    }
+
+    fun doRedo() {
+        if (redo.isEmpty()) return
+        undo.add(piece)
+        piece = redo.removeAt(redo.size - 1)
+        selNode = -1
+    }
+
+    private fun dist(a: Offset, b: Offset): Float {
+        val dx = a.x - b.x
+        val dy = a.y - b.y
+        return sqrt(dx * dx + dy * dy)
+    }
+
+    private fun nearestNode(o: Offset, maxPx: Float): Int {
+        var best = -1
+        var bd = maxPx
+        for (i in piece.nodes.indices) {
+            val d = dist(o, toScreen(piece.nodes[i].pt()))
+            if (d < bd) {
+                bd = d
+                best = i
+            }
+        }
+        return best
+    }
+
+    /** (arista, t) más cercana al punto de pantalla. */
+    private fun nearestEdge(o: Offset, maxPx: Float): Pair<Int, Double>? {
+        var bestE = -1
+        var bestT = 0.0
+        var bd = maxPx
+        val n = piece.nodes.size
+        for (e in 0 until n) {
+            val a = piece.nodes[e]
+            val b = piece.nodes[(e + 1) % n]
+            val steps = 28
+            for (k in 0..steps) {
+                val t = k.toDouble() / steps
+                val d = dist(o, toScreen(Geo.edgePoint(a, b, t)))
+                if (d < bd) {
+                    bd = d
+                    bestE = e
+                    bestT = t
+                }
+            }
+        }
+        if (bestE < 0) return null
+        return Pair(bestE, bestT.coerceIn(0.02, 0.98))
+    }
+
+    fun tap(o: Offset) {
+        msg = ""
+        if (scale <= 0f) return
+        when (mode) {
+            EdMode.MOVE -> {
+                selNode = nearestNode(o, 30f)
+                selEdge = -1
+            }
+            EdMode.ADD -> {
+                val h = nearestEdge(o, 34f)
+                if (h != null) commit(PieceOps.insertNode(piece, h.first, h.second))
+            }
+            EdMode.DEL -> {
+                val n = nearestNode(o, 32f)
+                if (n >= 0) {
+                    val np = PieceOps.deleteNode(piece, n)
+                    if (np == piece) msg = "No se puede eliminar ese nodo (mínimo 3 o junto al doblez)." else commit(np)
+                    selNode = -1
+                }
+            }
+            EdMode.NOTCH -> {
+                var removed = false
+                for (i in piece.notches.indices) {
+                    val p = toScreen(piece.notchPoint(piece.notches[i]))
+                    if (dist(o, p) < 24f) {
+                        commit(piece.copy(notches = piece.notches.filterIndexed { idx, _ -> idx != i }))
+                        removed = true
+                        break
+                    }
+                }
+                if (!removed) {
+                    val h = nearestEdge(o, 34f)
+                    if (h != null) commit(piece.copy(notches = piece.notches + Notch(h.first, h.second)))
+                }
+            }
+            EdMode.MARK -> {
+                var removed = false
+                for (i in piece.marks.indices) {
+                    val m = piece.marks[i]
+                    if (dist(o, toScreenXY(m.x, m.y)) < 26f) {
+                        commit(piece.copy(marks = piece.marks.filterIndexed { idx, _ -> idx != i }))
+                        removed = true
+                        break
+                    }
+                }
+                if (!removed) {
+                    val w = toWorld(o)
+                    commit(piece.copy(marks = piece.marks + Mark(markKind, w.x, w.y, markKind.label)))
+                }
+            }
+            EdMode.SEAM -> {
+                val h = nearestEdge(o, 36f)
+                selEdge = if (h != null) h.first else -1
+            }
+            EdMode.GRAIN -> {
+            }
+        }
+    }
+
+    fun dragStart(o: Offset) {
+        drag = 0
+        if (scale <= 0f) return
+        if (mode == EdMode.MOVE) {
+            val s = selNode
+            if (s >= 0 && s < piece.nodes.size) {
+                val nd = piece.nodes[s]
+                if (nd.hasOut() && dist(o, toScreen(nd.ctrlOut())) < 30f) {
+                    push()
+                    drag = 3
+                    return
+                }
+                if (nd.hasIn() && dist(o, toScreen(nd.ctrlIn())) < 30f) {
+                    push()
+                    drag = 2
+                    return
+                }
+            }
+            val n = nearestNode(o, 34f)
+            if (n >= 0) {
+                selNode = n
+                push()
+                drag = 1
+                return
+            }
+            drag = 4
+        } else if (mode == EdMode.GRAIN) {
+            val g = piece.grain
+            if (dist(o, toScreenXY(g.x1, g.y1)) < 36f) {
+                push()
+                drag = 5
+            } else if (dist(o, toScreenXY(g.x2, g.y2)) < 36f) {
+                push()
+                drag = 6
+            } else {
+                drag = 4
+            }
+        } else {
+            drag = 4
+        }
+    }
+
+    fun dragMove(delta: Offset) {
+        if (scale <= 0f) return
+        val dx = (delta.x / scale).toDouble()
+        val dy = (delta.y / scale).toDouble()
+        val n = piece.nodes.size
+        when (drag) {
+            1 -> {
+                if (selNode in 0 until n) {
+                    val nd = piece.nodes[selNode]
+                    var nx = nd.x + dx
+                    val ny = nd.y + dy
+                    val fe = piece.foldEdge
+                    if (piece.onFold && fe >= 0 && (selNode == fe || selNode == (fe + 1) % n)) nx = nd.x
+                    piece = PieceOps.setNode(piece, selNode, nd.copy(x = nx, y = ny))
+                }
+            }
+            2, 3 -> {
+                if (selNode in 0 until n) {
+                    val nd = piece.nodes[selNode]
+                    var nn = nd
+                    if (drag == 3) {
+                        val ox2 = nd.outX + dx
+                        val oy2 = nd.outY + dy
+                        nn = nd.copy(outX = ox2, outY = oy2)
+                        if (nd.smooth) {
+                            val newLen = sqrt(ox2 * ox2 + oy2 * oy2)
+                            val inLen = sqrt(nd.inX * nd.inX + nd.inY * nd.inY)
+                            if (newLen > 1e-6) nn = nn.copy(inX = -ox2 / newLen * inLen, inY = -oy2 / newLen * inLen)
+                        }
+                    } else {
+                        val ix2 = nd.inX + dx
+                        val iy2 = nd.inY + dy
+                        nn = nd.copy(inX = ix2, inY = iy2)
+                        if (nd.smooth) {
+                            val newLen = sqrt(ix2 * ix2 + iy2 * iy2)
+                            val outLen = sqrt(nd.outX * nd.outX + nd.outY * nd.outY)
+                            if (newLen > 1e-6) nn = nn.copy(outX = -ix2 / newLen * outLen, outY = -iy2 / newLen * outLen)
+                        }
+                    }
+                    piece = PieceOps.setNode(piece, selNode, nn)
+                }
+            }
+            4 -> {
+                ox += delta.x
+                oy += delta.y
+            }
+            5 -> {
+                val g = piece.grain
+                piece = piece.copy(grain = GrainLine(g.x1 + dx, g.y1 + dy, g.x2, g.y2, g.locked))
+            }
+            6 -> {
+                val g = piece.grain
+                piece = piece.copy(grain = GrainLine(g.x1, g.y1, g.x2 + dx, g.y2 + dy, g.locked))
+            }
+            else -> {
+            }
+        }
+    }
+
+    fun setSeam(edge: Int, v: Double) {
+        piece = PieceOps.setSeam(piece, edge, v)
+    }
+}
+
+private fun nodesPath(p: PatternPiece, st: EditorState): Path {
+    val path = Path()
+    val n = p.nodes.size
+    if (n == 0) return path
+    val s0 = st.toScreen(p.nodes[0].pt())
+    path.moveTo(s0.x, s0.y)
+    for (i in 0 until n) {
+        val a = p.nodes[i]
+        val b = p.nodes[(i + 1) % n]
+        val pb = st.toScreen(b.pt())
+        if (Geo.edgeIsCurved(a, b)) {
+            val c1 = st.toScreen(a.ctrlOut())
+            val c2 = st.toScreen(b.ctrlIn())
+            path.cubicTo(c1.x, c1.y, c2.x, c2.y, pb.x, pb.y)
+        } else {
+            path.lineTo(pb.x, pb.y)
+        }
+    }
+    path.close()
+    return path
+}
+
+@Composable
+fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
+    val st = remember(initial.id) { EditorState(initial) }
+    val cm = store.unitCm
+    val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
+    val lineColor = MaterialTheme.colorScheme.primary
+    val txtColor = MaterialTheme.colorScheme.onSurface
+    val accent = MaterialTheme.colorScheme.tertiary
+    val gold = MaterialTheme.colorScheme.secondary
+    val p = st.piece
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Canvas(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .onSizeChanged { sz ->
+                    st.cw = sz.width.toFloat()
+                    st.ch = sz.height.toFloat()
+                    if (st.scale == 0f) st.fit()
+                }
+                .pointerInput(Unit) { detectTapGestures { off -> st.tap(off) } }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { off -> st.dragStart(off) },
+                        onDrag = { change, amt ->
+                            change.consume()
+                            st.dragMove(amt)
+                        },
+                        onDragEnd = { st.drag = 0 },
+                        onDragCancel = { st.drag = 0 }
+                    )
+                }
+        ) {
+            val sc = st.scale
+            if (sc > 0f) {
+                // cuadrícula cada 100 mm
+                val wMin = st.toWorld(Offset(0f, 0f))
+                val wMax = st.toWorld(Offset(size.width, size.height))
+                var gx = floor(wMin.x / 100.0) * 100.0
+                while (gx <= wMax.x) {
+                    drawLine(gridColor, st.toScreenXY(gx, wMin.y), st.toScreenXY(gx, wMax.y), strokeWidth = 1f)
+                    gx += 100.0
+                }
+                var gy = floor(wMin.y / 100.0) * 100.0
+                while (gy <= wMax.y) {
+                    drawLine(gridColor, st.toScreenXY(wMin.x, gy), st.toScreenXY(wMax.x, gy), strokeWidth = 1f)
+                    gy += 100.0
+                }
+                // fantasma espejo (pieza al doblez)
+                if (p.onFold) {
+                    val full = p.sewPolygon(true, 12)
+                    val gp = Path()
+                    for (i in full.indices) {
+                        val o = st.toScreen(full[i])
+                        if (i == 0) gp.moveTo(o.x, o.y) else gp.lineTo(o.x, o.y)
+                    }
+                    gp.close()
+                    drawPath(gp, txtColor.copy(alpha = 0.08f))
+                    drawPath(gp, txtColor.copy(alpha = 0.25f), style = Stroke(width = 1f))
+                }
+                // contorno de corte
+                val cut = p.cutPolygon(false, 12)
+                val cp = Path()
+                for (i in cut.indices) {
+                    val o = st.toScreen(cut[i])
+                    if (i == 0) cp.moveTo(o.x, o.y) else cp.lineTo(o.x, o.y)
+                }
+                cp.close()
+                drawPath(cp, txtColor.copy(alpha = 0.6f), style = Stroke(width = 1.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 7f), 0f)))
+                // línea de costura
+                val sp = nodesPath(p, st)
+                drawPath(sp, lineColor.copy(alpha = 0.12f))
+                drawPath(sp, lineColor, style = Stroke(width = 3f))
+                // arista de doblez
+                if (p.onFold && p.foldEdge >= 0 && p.foldEdge < p.nodes.size) {
+                    val a = p.nodes[p.foldEdge].pt()
+                    val b = p.nodes[(p.foldEdge + 1) % p.nodes.size].pt()
+                    drawLine(gold, st.toScreen(a), st.toScreen(b), strokeWidth = 4f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 8f), 0f))
+                }
+                // arista seleccionada
+                if (st.selEdge >= 0 && st.selEdge < p.nodes.size) {
+                    val a = p.nodes[st.selEdge]
+                    val b = p.nodes[(st.selEdge + 1) % p.nodes.size]
+                    val pts = ArrayList<Offset>()
+                    for (k in 0..24) pts.add(st.toScreen(Geo.edgePoint(a, b, k / 24.0)))
+                    val ep = Path()
+                    ep.moveTo(pts[0].x, pts[0].y)
+                    for (i in 1 until pts.size) ep.lineTo(pts[i].x, pts[i].y)
+                    drawPath(ep, accent, style = Stroke(width = 6f))
+                }
+                // piquetes
+                for (nt in p.notches) {
+                    val o = st.toScreen(p.notchPoint(nt))
+                    drawCircle(Color(0xFFE53935), radius = 6f, center = o)
+                }
+                // marcas
+                for (m in p.marks) {
+                    val o = st.toScreenXY(m.x, m.y)
+                    drawCircle(gold, radius = 8f, center = o, style = Stroke(width = 2.5f))
+                    drawLine(gold, Offset(o.x - 6f, o.y), Offset(o.x + 6f, o.y), strokeWidth = 2f)
+                    drawLine(gold, Offset(o.x, o.y - 6f), Offset(o.x, o.y + 6f), strokeWidth = 2f)
+                    label(m.label, o.x + 11f, o.y - 9f, txtColor, 22f, false)
+                }
+                // hilo
+                val ga = st.toScreenXY(p.grain.x1, p.grain.y1)
+                val gb = st.toScreenXY(p.grain.x2, p.grain.y2)
+                drawLine(Color(0xFF3B82F6), ga, gb, strokeWidth = 3f)
+                val ang = Math.atan2((gb.y - ga.y).toDouble(), (gb.x - ga.x).toDouble())
+                for (sgn in listOf(-0.45, 0.45)) {
+                    val hx = gb.x - (22.0 * Math.cos(ang + sgn)).toFloat()
+                    val hy = gb.y - (22.0 * Math.sin(ang + sgn)).toFloat()
+                    drawLine(Color(0xFF3B82F6), gb, Offset(hx, hy), strokeWidth = 3f)
+                }
+                if (st.mode == EdMode.GRAIN) {
+                    drawCircle(Color(0xFF3B82F6), radius = 12f, center = ga, style = Stroke(width = 3f))
+                    drawCircle(Color(0xFF3B82F6), radius = 12f, center = gb, style = Stroke(width = 3f))
+                }
+                // nodos y manejadores
+                for (i in p.nodes.indices) {
+                    val nd = p.nodes[i]
+                    val o = st.toScreen(nd.pt())
+                    val sel = i == st.selNode
+                    if (sel) {
+                        if (nd.hasOut()) {
+                            val h = st.toScreen(nd.ctrlOut())
+                            drawLine(accent, o, h, strokeWidth = 2f)
+                            drawCircle(accent, radius = 9f, center = h)
+                        }
+                        if (nd.hasIn()) {
+                            val h = st.toScreen(nd.ctrlIn())
+                            drawLine(accent, o, h, strokeWidth = 2f)
+                            drawCircle(accent, radius = 9f, center = h)
+                        }
+                    }
+                    drawCircle(if (sel) lineColor else Color.White, radius = if (sel) 11f else 8f, center = o)
+                    drawCircle(lineColor, radius = if (sel) 11f else 8f, center = o, style = Stroke(width = 2.5f))
+                    label(i.toString(), o.x + 10f, o.y - 10f, txtColor, 20f, false)
+                }
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 250.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            ChipRow {
+                for (m in EdMode.values()) Chip(m.label, st.mode == m) {
+                    st.mode = m
+                    st.msg = ""
+                }
+            }
+            ChipRow {
+                GhostButton("↶ Deshacer", { st.doUndo() })
+                SpacerW(6)
+                GhostButton("↷ Rehacer", { st.doRedo() })
+                SpacerW(6)
+                GhostButton("⤢ Ajustar", { st.fit() })
+                SpacerW(6)
+                GhostButton("＋", { st.zoom(1.25f) })
+                SpacerW(6)
+                GhostButton("－", { st.zoom(0.8f) })
+                SpacerW(6)
+                GhostButton("Esquina", {
+                    if (st.selNode >= 0) st.commit(PieceOps.makeCorner(st.piece, st.selNode))
+                })
+                SpacerW(6)
+                GhostButton("Suave", {
+                    if (st.selNode >= 0) st.commit(PieceOps.makeSmooth(st.piece, st.selNode))
+                })
+            }
+            if (st.msg.isNotEmpty()) Text(st.msg, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+            when (st.mode) {
+                EdMode.MOVE -> Text(
+                    "Toca un nodo para seleccionarlo y arrástralo. Con un nodo seleccionado arrastra sus manejadores para curvar. Arrastra el fondo para mover el lienzo.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                EdMode.ADD -> Text("Toca sobre una arista para insertar un nodo.", fontSize = 11.sp)
+                EdMode.DEL -> Text("Toca un nodo para eliminarlo.", fontSize = 11.sp)
+                EdMode.NOTCH -> Text("Toca una arista para poner un piquete; toca un piquete para quitarlo.", fontSize = 11.sp)
+                EdMode.MARK -> {
+                    Text("Toca para poner una marca interna; toca una marca para quitarla.", fontSize = 11.sp)
+                    ChipRow { for (k in MarkKind.values()) Chip(k.label, st.markKind == k) { st.markKind = k } }
+                }
+                EdMode.SEAM -> {
+                    val e = st.selEdge
+                    if (e >= 0 && e < p.nodes.size) {
+                        Text(
+                            "Arista " + e + " · largo " + fmtLen(p.edgeLen(e), cm) + " " + unitName(cm) +
+                                " · margen " + fmtNum(p.seamAt(e)) + " mm",
+                            fontSize = 12.sp
+                        )
+                        Slider(
+                            value = p.seamAt(e).toFloat(),
+                            onValueChange = { st.setSeam(e, Math.round(it).toDouble()) },
+                            valueRange = 0f..40f
+                        )
+                    } else {
+                        Text("Toca una arista para ajustar su margen de costura (independiente por borde).", fontSize = 11.sp)
+                    }
+                    GhostButton("Margen 10 mm en todas", { st.commit(PieceOps.setAllSeams(st.piece, 10.0)) })
+                }
+                EdMode.GRAIN -> {
+                    Text("Arrastra los extremos de la línea de hilo.", fontSize = 11.sp)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(
+                            checked = p.grain.locked,
+                            onCheckedChange = {
+                                val g = st.piece.grain
+                                st.commit(st.piece.copy(grain = GrainLine(g.x1, g.y1, g.x2, g.y2, it)))
+                            }
+                        )
+                        Text(
+                            if (p.grain.locked) "  Hilo bloqueado a 0° / 180°" else "  Rotación libre (piezas pequeñas)",
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = p.name,
+                    onValueChange = { st.piece = st.piece.copy(name = it) },
+                    singleLine = true,
+                    label = { Text("Nombre de la pieza", fontSize = 11.sp) },
+                    modifier = Modifier.weight(1f)
+                )
+                SpacerW(8)
+                NumField(p.cutQty.toDouble(), p.id, "Cant.", {
+                    st.piece = st.piece.copy(cutQty = it.toInt().coerceIn(1, 20))
+                }, Modifier.weight(0.4f))
+            }
+            SpacerH(6)
+            ChipRow {
+                PrimaryButton("Guardar cambios", {
+                    val q = st.piece
+                    if (q.id.contains("|")) store.setOverride(q) else store.addCustom(q)
+                    onClose()
+                })
+                SpacerW(8)
+                GhostButton("Guardar como molde propio", {
+                    val q = st.piece.copy(
+                        id = "custom_" + System.currentTimeMillis(),
+                        sizeLabel = "Propio", group = "Propios"
+                    )
+                    store.addCustom(q)
+                    onClose()
+                })
+                SpacerW(8)
+                GhostButton("Cerrar sin guardar", { onClose() })
+            }
+            Text(
+                p.name + " · " + p.nodes.size + " nodos · " + p.notches.size + " piquetes · " + p.marks.size + " marcas",
+                fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

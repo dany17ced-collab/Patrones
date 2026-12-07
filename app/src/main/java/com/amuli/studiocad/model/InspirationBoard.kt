@@ -1,7 +1,0 @@
-package com.amuli.studiocad.model
-
-data class InspirationBoard(
-    val id: String,
-    val name: String,
-    val imageUrls: List<String>
-)
