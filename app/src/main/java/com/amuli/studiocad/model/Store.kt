@@ -352,7 +352,7 @@ class AppStore(private val ctx: Context) {
         save()
     }
 
-    fun setGarment(g: GarmentConfig) {
+    fun updateGarment(g: GarmentConfig) {
         garment = g
         overrides.clear()
         save()

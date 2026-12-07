@@ -98,7 +98,7 @@ fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch
     }
 
     fun upd(n: GarmentConfig) {
-        store.setGarment(n)
+        store.updateGarment(n)
     }
 
     Column(
@@ -128,7 +128,7 @@ fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (sel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent)
-                        .clickable { store.setGarment(p) }
+                        .clickable { store.updateGarment(p) }
                         .padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
