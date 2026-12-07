@@ -7,12 +7,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,14 +27,20 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amuli.studiocad.cad.Geo
+import com.amuli.studiocad.cad.Grading
 import com.amuli.studiocad.cad.PatternPiece
+import com.amuli.studiocad.cad.PieceOps
+import com.amuli.studiocad.cad.Pt
 import com.amuli.studiocad.export.SizePalette
 import com.amuli.studiocad.model.AppStore
+import com.amuli.studiocad.model.MeasureKey
+import com.amuli.studiocad.parametric.B
 import com.amuli.studiocad.parametric.CollarStyle
 import com.amuli.studiocad.parametric.CuffStyle
 import com.amuli.studiocad.parametric.GarmentConfig
@@ -45,44 +54,141 @@ import com.amuli.studiocad.parametric.Presets
 import com.amuli.studiocad.parametric.Season
 import com.amuli.studiocad.parametric.SleeveStyle
 import com.amuli.studiocad.parametric.WaistStyle
+import kotlin.math.PI
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
 
 @Composable
 fun PiecePreview(piece: PatternPiece, color: Color, modifier: Modifier) {
     val line = MaterialTheme.colorScheme.onSurface
     Canvas(modifier = modifier) {
-        val cut = piece.cutPolygon(true, 10)
-        val sew = piece.sewPolygon(true, 10)
-        if (cut.size < 3) return@Canvas
-        val b = Geo.bounds(cut)
-        val w = size.width.toDouble()
-        val h = size.height.toDouble()
-        val s = min((w - 16.0) / max1(b.w), (h - 16.0) / max1(b.h))
-        val ox = (w - b.w * s) / 2.0 - b.minX * s
-        val oy = (h - b.h * s) / 2.0 - b.minY * s
-        fun m(x: Double, y: Double): Offset = Offset((x * s + ox).toFloat(), (y * s + oy).toFloat())
-        val cp = Path()
-        for (i in cut.indices) {
-            val o = m(cut[i].x, cut[i].y)
-            if (i == 0) cp.moveTo(o.x, o.y) else cp.lineTo(o.x, o.y)
+        try {
+            drawPiecePreview(piece, color, line)
+        } catch (e: Throwable) {
+            // una pieza defectuosa no debe cerrar la app
         }
-        cp.close()
-        drawPath(cp, color.copy(alpha = 0.35f))
-        drawPath(cp, line.copy(alpha = 0.5f), style = Stroke(width = 1f))
-        val sp = Path()
-        for (i in sew.indices) {
-            val o = m(sew[i].x, sew[i].y)
-            if (i == 0) sp.moveTo(o.x, o.y) else sp.lineTo(o.x, o.y)
-        }
-        sp.close()
-        drawPath(sp, line, style = Stroke(width = 1.6f))
-        val g = piece.grain
-        val ga = m(g.x1, g.y1)
-        val gb = m(g.x2, g.y2)
-        drawLine(Color(0xFF3B82F6), ga, gb, strokeWidth = 1.6f)
-        drawLine(Color(0xFF3B82F6), gb, Offset(gb.x - 3f, gb.y - 6f), strokeWidth = 1.6f)
-        drawLine(Color(0xFF3B82F6), gb, Offset(gb.x + 3f, gb.y - 6f), strokeWidth = 1.6f)
     }
+}
+
+private fun DrawScope.drawPiecePreview(piece: PatternPiece, color: Color, line: Color) {
+    val cut = piece.cutPolygon(true, 10)
+    val sew = piece.sewPolygon(true, 10)
+    if (cut.size < 3) return
+    val b = Geo.bounds(cut)
+    val w = size.width.toDouble()
+    val h = size.height.toDouble()
+    val s = min((w - 16.0) / max1(b.w), (h - 16.0) / max1(b.h))
+    val ox = (w - b.w * s) / 2.0 - b.minX * s
+    val oy = (h - b.h * s) / 2.0 - b.minY * s
+    val cp = Path()
+    for (i in cut.indices) {
+        val o = Offset((cut[i].x * s + ox).toFloat(), (cut[i].y * s + oy).toFloat())
+        if (i == 0) cp.moveTo(o.x, o.y) else cp.lineTo(o.x, o.y)
+    }
+    cp.close()
+    drawPath(cp, color.copy(alpha = 0.35f))
+    drawPath(cp, line.copy(alpha = 0.5f), style = Stroke(width = 1f))
+    val sp = Path()
+    for (i in sew.indices) {
+        val o = Offset((sew[i].x * s + ox).toFloat(), (sew[i].y * s + oy).toFloat())
+        if (i == 0) sp.moveTo(o.x, o.y) else sp.lineTo(o.x, o.y)
+    }
+    sp.close()
+    drawPath(sp, line, style = Stroke(width = 1.6f))
+    val g = piece.grain
+    val ga = Offset((g.x1 * s + ox).toFloat(), (g.y1 * s + oy).toFloat())
+    val gb = Offset((g.x2 * s + ox).toFloat(), (g.y2 * s + oy).toFloat())
+    drawLine(Color(0xFF3B82F6), ga, gb, strokeWidth = 1.6f)
+    drawLine(Color(0xFF3B82F6), gb, Offset(gb.x - 3f, gb.y - 6f), strokeWidth = 1.6f)
+    drawLine(Color(0xFF3B82F6), gb, Offset(gb.x + 3f, gb.y - 6f), strokeWidth = 1.6f)
+}
+
+private fun makeBasic(kind: Int, w: Double, h: Double): PatternPiece {
+    val stamp = System.currentTimeMillis()
+    val id = "custom_" + stamp
+    val name = if (kind == 0) "Rectángulo" else if (kind == 1) "Trapecio" else "Óvalo"
+    val piece: PatternPiece = if (kind == 0) {
+        B.rect(id, name, w, h, 10.0, 1, "Propios")
+    } else if (kind == 1) {
+        PieceOps.fromPoints(id, name, listOf(Pt(w * 0.15, 0.0), Pt(w * 0.85, 0.0), Pt(w, h), Pt(0.0, h)), false)
+    } else {
+        val pts = ArrayList<Pt>()
+        for (i in 0 until 24) {
+            val a = 2.0 * PI * i / 24.0
+            pts.add(Pt(w / 2.0 + w / 2.0 * cos(a), h / 2.0 + h / 2.0 * sin(a)))
+        }
+        PieceOps.fromPoints(id, name, pts, true)
+    }
+    return piece.copy(sizeLabel = "Propio", group = "Propios")
+}
+
+@Composable
+private fun BasicPieceDialog(onCreate: (PatternPiece) -> Unit, onDismiss: () -> Unit) {
+    var kind by remember { mutableStateOf(0) }
+    var w by remember { mutableStateOf(200.0) }
+    var h by remember { mutableStateOf(150.0) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Nueva pieza básica") },
+        text = {
+            Column {
+                ChipRow {
+                    Chip("Rectángulo", kind == 0) { kind = 0 }
+                    Chip("Trapecio", kind == 1) { kind = 1 }
+                    Chip("Óvalo", kind == 2) { kind = 2 }
+                }
+                Row {
+                    NumField(w / 10.0, "bw", "Ancho (cm)", { if (it > 0.5) w = it * 10.0 }, Modifier.weight(1f))
+                    SpacerW(6)
+                    NumField(h / 10.0, "bh", "Alto (cm)", { if (it > 0.5) h = it * 10.0 }, Modifier.weight(1f))
+                }
+                Text(
+                    "Sirve para bolsillos, puños, cinturas, forros, tiras o cualquier pieza simple. Luego puedes editar sus nodos.",
+                    fontSize = 11.sp
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = { onCreate(makeBasic(kind, w, h)) }) { Text("Crear") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
+}
+
+@Composable
+fun GradeDialog(store: AppStore, piece: PatternPiece, onDismiss: () -> Unit) {
+    val table = store.table()
+    var baseSize by remember { mutableStateOf(if (table.sizes.contains(piece.sizeLabel)) piece.sizeLabel else store.size) }
+    var wKey by remember { mutableStateOf(MeasureKey.CHEST) }
+    var lKey by remember { mutableStateOf(MeasureKey.FRONT_LENGTH) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Escalar a todas las tallas") },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState()).heightIn(max = 400.dp)) {
+                Text("Este molde corresponde a la talla:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                ChipRow { for (sz in table.sizes) Chip(sz, baseSize == sz) { baseSize = sz } }
+                Text("El ANCHO de la pieza crece según:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                ChipRow { for (k in Grading.widthKeys) Chip(k.label, wKey == k) { wKey = k } }
+                Text("El LARGO de la pieza crece según:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                ChipRow { for (k in Grading.lengthKeys) Chip(k.label, lKey == k) { lKey = k } }
+                Text(
+                    "Ejemplo: cuerpo de polo = pecho y largo de talle; manga = brazo y largo de manga; pantalón = cadera y largo de pantalón. Se crea una copia por talla y la mesa de acomodo usa la cantidad de cada talla.",
+                    fontSize = 11.sp
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val list = Grading.gradeAll(table, piece, baseSize, wKey, lKey, System.currentTimeMillis())
+                store.removeCustom(piece.id)
+                for (q in list) store.addCustom(q)
+                store.includeCustom = true
+                store.save()
+                onDismiss()
+            }) { Text("Generar tallas") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
 }
 
 private fun max1(v: Double): Double = if (v < 1.0) 1.0 else v
@@ -93,8 +199,33 @@ fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch
     var group by remember { mutableStateOf<GarmentGroup?>(null) }
     val g = store.garment
     val cm = store.unitCm
-    val pieces = remember(store.garment, store.table(), store.size, store.fabric(), store.overrides.toMap()) {
-        store.piecesFor(store.size)
+    var showBasic by remember { mutableStateOf(false) }
+    var gradePiece by remember { mutableStateOf<PatternPiece?>(null) }
+    var gradeKey by remember { mutableStateOf("") }
+    val built = remember(store.garment, store.table(), store.size, store.fabric(), store.overrides.toMap()) {
+        try {
+            Pair(store.piecesFor(store.size), "")
+        } catch (e: Throwable) {
+            Pair(emptyList<PatternPiece>(), e.toString())
+        }
+    }
+    val pieces: List<PatternPiece> = built.first
+    val gk = if (gradeKey.isEmpty() && pieces.isNotEmpty()) pieces[0].id.substringAfter("|") else gradeKey
+    val gradeRows = remember(store.garment, store.table(), store.fabric(), gk, cm) {
+        val out = ArrayList<String>()
+        try {
+            for (sz in store.table().sizes) {
+                for (q in store.piecesFor(sz)) {
+                    if (q.id.substringAfter("|") == gk) {
+                        val bb = q.bounds()
+                        out.add("Talla " + sz + ": " + fmtLen(if (q.onFold) bb.w * 2.0 else bb.w, cm) + " × " + fmtLen(bb.h, cm) + " " + unitName(cm))
+                    }
+                }
+            }
+        } catch (e: Throwable) {
+            out.add("No se pudo calcular: " + e.toString())
+        }
+        out
     }
 
     fun upd(n: GarmentConfig) {
@@ -118,10 +249,10 @@ fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch
             }
             val seasonF = season
             val groupF = group
-            for (p in Presets.all) {
-                val okSeason = seasonF == null || p.seasons.contains(seasonF)
-                val okGroup = groupF == null || p.group == groupF
-                if (!okSeason || !okGroup) continue
+            val shown = Presets.all.filter {
+                (seasonF == null || it.seasons.contains(seasonF)) && (groupF == null || it.group == groupF)
+            }
+            for (p in shown) {
                 val sel = p.id == g.id
                 Row(
                     modifier = Modifier
@@ -158,8 +289,7 @@ fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch
                 ChipRow { for (s in HoodStyle.values()) Chip(s.label, t.hood == s) { upd(g.copy(top = t.copy(hood = s))) } }
                 Text("Bolsillos (puedes activar varios)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 ChipRow {
-                    for (s in PocketStyle.values()) {
-                        if (s == PocketStyle.SIDE_DIAGONAL) continue
+                    for (s in PocketStyle.values().filter { it != PocketStyle.SIDE_DIAGONAL }) {
                         val on = t.pockets.contains(s)
                         Chip(s.label, on) {
                             val np = if (on) t.pockets.filter { it != s } else t.pockets + s
@@ -212,6 +342,12 @@ fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             SpacerH(6)
+            if (built.second.isNotEmpty()) {
+                Text(
+                    "No se pudieron generar las piezas: " + built.second,
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.error
+                )
+            }
             val col = Color(SizePalette.argb(store.size).toLong() and 0xFFFFFFFFL)
             for (row in pieces.chunked(2)) {
                 Row(modifier = Modifier.fillMaxWidth()) {
@@ -241,11 +377,27 @@ fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch
                 }
             }
             SpacerH(8)
-            Row {
+            ChipRow {
                 PrimaryButton("📷 Crear desde foto / boceto", { openSketch() })
+                SpacerW(8)
+                GhostButton("＋ Pieza básica", { showBasic = true })
                 SpacerW(8)
                 GhostButton("Restablecer ediciones", { store.clearOverrides() })
             }
+        }
+
+        SectionCard("Gradación: medidas de una pieza en todas las tallas") {
+            ChipRow {
+                for (p in pieces) {
+                    val key = p.id.substringAfter("|")
+                    Chip(p.name, gk == key) { gradeKey = key }
+                }
+            }
+            for (line in gradeRows) Text(line, fontSize = 12.sp)
+            Text(
+                "Medidas del contorno de costura (sin margen). Las piezas con doblez se muestran enteras.",
+                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         if (store.customPieces.isNotEmpty()) {
@@ -258,13 +410,37 @@ fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         PiecePreview(p, MaterialTheme.colorScheme.tertiary, Modifier.height(60.dp).weight(0.5f))
-                        Text(p.name + " x" + p.cutQty, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                        val tag = if (p.sizeLabel.isNotEmpty()) " · T" + p.sizeLabel else ""
+                        Text(p.name + tag + " x" + p.cutQty, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(start = 8.dp))
+                    }
+                    ChipRow {
                         GhostButton("Editar", { openEditor(p) })
+                        SpacerW(4)
+                        GhostButton("📐 Escalar a tallas", { gradePiece = p })
+                        SpacerW(4)
+                        GhostButton("Duplicar", {
+                            store.addCustom(p.copy(id = "custom_" + System.currentTimeMillis(), name = p.name + " (copia)"))
+                        })
                         SpacerW(4)
                         GhostButton("Borrar", { store.removeCustom(p.id) })
                     }
                 }
             }
         }
+    }
+
+    if (showBasic) {
+        BasicPieceDialog(
+            onCreate = { np ->
+                showBasic = false
+                store.addCustom(np)
+                openEditor(np)
+            },
+            onDismiss = { showBasic = false }
+        )
+    }
+    val gp = gradePiece
+    if (gp != null) {
+        GradeDialog(store, gp) { gradePiece = null }
     }
 }

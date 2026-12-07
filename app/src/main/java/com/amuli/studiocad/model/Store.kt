@@ -11,6 +11,8 @@ import com.amuli.studiocad.cad.GrainLine
 import com.amuli.studiocad.cad.Mark
 import com.amuli.studiocad.cad.MarkKind
 import com.amuli.studiocad.cad.Notch
+import com.amuli.studiocad.nesting.FabricMode
+import com.amuli.studiocad.nesting.NestStrategy
 import com.amuli.studiocad.cad.PatternPiece
 import com.amuli.studiocad.parametric.BottomConfig
 import com.amuli.studiocad.parametric.Built
@@ -264,7 +266,14 @@ class AppStore(private val ctx: Context) {
     var fabricW by mutableStateOf(1500.0)
     var margin by mutableStateOf(10.0)
     var gap by mutableStateOf(6.0)
-    var folded by mutableStateOf(false)
+    var fabricMode by mutableStateOf(FabricMode.OPEN)
+    var strategy by mutableStateOf(NestStrategy.AUTO)
+    var effort by mutableStateOf(1)
+    var oneWay by mutableStateOf(false)
+    var ribSame by mutableStateOf(false)
+    var ribW by mutableStateOf(400.0)
+    var ribTubular by mutableStateOf(true)
+    var gsm by mutableStateOf(160.0)
     var includeCustom by mutableStateOf(false)
     var machineAuto by mutableStateOf(true)
     val machines = mutableStateMapOf<String, String>()
@@ -419,7 +428,14 @@ class AppStore(private val ctx: Context) {
         e.putFloat("fabricW", fabricW.toFloat())
         e.putFloat("margin", margin.toFloat())
         e.putFloat("gap", gap.toFloat())
-        e.putBoolean("folded", folded)
+        e.putString("fabricMode", fabricMode.name)
+        e.putString("strategy", strategy.name)
+        e.putInt("effort", effort)
+        e.putBoolean("oneWay", oneWay)
+        e.putBoolean("ribSame", ribSame)
+        e.putFloat("ribW", ribW.toFloat())
+        e.putBoolean("ribTubular", ribTubular)
+        e.putFloat("gsm", gsm.toFloat())
         e.putBoolean("includeCustom", includeCustom)
         e.putBoolean("machineAuto", machineAuto)
         val mo = JSONObject()
@@ -464,7 +480,15 @@ class AppStore(private val ctx: Context) {
             fabricW = prefs.getFloat("fabricW", 1500f).toDouble()
             margin = prefs.getFloat("margin", 10f).toDouble()
             gap = prefs.getFloat("gap", 6f).toDouble()
-            folded = prefs.getBoolean("folded", false)
+            val legacyFolded = prefs.getBoolean("folded", false)
+            fabricMode = Codec.enumOf(prefs.getString("fabricMode", null), if (legacyFolded) FabricMode.FOLDED else FabricMode.OPEN)
+            strategy = Codec.enumOf(prefs.getString("strategy", null), NestStrategy.AUTO)
+            effort = prefs.getInt("effort", 1)
+            oneWay = prefs.getBoolean("oneWay", false)
+            ribSame = prefs.getBoolean("ribSame", false)
+            ribW = prefs.getFloat("ribW", 400f).toDouble()
+            ribTubular = prefs.getBoolean("ribTubular", true)
+            gsm = prefs.getFloat("gsm", 160f).toDouble()
             includeCustom = prefs.getBoolean("includeCustom", false)
             machineAuto = prefs.getBoolean("machineAuto", true)
             val ms = prefs.getString("machines", null)

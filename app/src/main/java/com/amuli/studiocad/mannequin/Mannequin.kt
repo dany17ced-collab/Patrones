@@ -2,6 +2,7 @@ package com.amuli.studiocad.mannequin
 
 import android.graphics.Paint
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -20,6 +21,13 @@ enum class BodyView(val label: String) {
     BACK("Espalda"),
     LEFT("Costado izq."),
     RIGHT("Costado der.")
+}
+
+/** Qué parte del maniquí se muestra. */
+enum class BodyPart(val label: String) {
+    FULL("Cuerpo completo"),
+    UPPER("Solo superior"),
+    LOWER("Solo inferior")
 }
 
 /** Medidas anatómicas derivadas de la tabla (mm). */
@@ -66,6 +74,27 @@ class Scene(val cx: Float, val top: Float, val s: Float) {
             val widest = 2.0 * (bm.shoulderHalf + bm.armHalf * 2.0 + bm.armLen * 0.2)
             val sW = (w * 0.94f) / widest.toFloat()
             return Scene(w / 2f, h * 0.03f, min(sH, sW))
+        }
+
+        /** Encuadra solo la parte pedida (superior o inferior) para verla más grande. */
+        fun fitPart(bm: BodyModel, w: Float, h: Float, part: BodyPart, hemMm: Double): Scene {
+            if (part == BodyPart.FULL) return fit(bm, w, h)
+            val y0: Double
+            val y1: Double
+            val half: Double
+            if (part == BodyPart.UPPER) {
+                y0 = 0.0
+                y1 = max(bm.crotchY, hemMm) + 60.0
+                half = bm.shoulderHalf + bm.armHalf * 2.0 + bm.armLen * 0.22
+            } else {
+                y0 = bm.waistY - 130.0
+                y1 = bm.H * 1.01
+                half = bm.hipHalf * 1.5 + 40.0
+            }
+            val sH = (h * 0.94f) / (y1 - y0).toFloat()
+            val sW = (w * 0.94f) / (2.0 * half).toFloat()
+            val s = min(sH, sW)
+            return Scene(w / 2f, h * 0.03f - (y0 * s).toFloat(), s)
         }
     }
 }
@@ -148,116 +177,162 @@ fun DrawScope.label(text: String, x: Float, y: Float, color: Color, size: Float,
 
 fun DrawScope.fillShaded(path: Path, base: Color, edge: Color) {
     val b = path.getBounds()
-    drawPath(path, Brush.horizontalGradient(listOf(edge, base, base, edge), b.left, b.right))
+    if (b.right - b.left < 1f) return
+    drawPath(
+        path,
+        Brush.horizontalGradient(
+            listOf(edge, shade(base, 0.90f), lighten(base, 0.10f), base, shade(base, 0.84f), edge),
+            b.left, b.right
+        )
+    )
     drawPath(path, edge, style = Stroke(width = 1.2f))
 }
 
-/** Dibuja el maniquí 2.5D en la vista indicada. */
-fun DrawScope.drawBody(bm: BodyModel, view: BodyView, sc: Scene, dark: Boolean) {
-    val base = if (dark) Color(0xFF7A8594) else Color(0xFFDCD0C1)
-    val edge = shade(base, 0.70f)
+private fun headPath(bm: BodyModel, sc: Scene, cx: Double): Path {
+    val hh = bm.headH
+    val ys = doubleArrayOf(0.0, 0.10, 0.28, 0.46, 0.64, 0.82, 1.0)
+    val wf = doubleArrayOf(0.05, 0.28, 0.385, 0.40, 0.37, 0.27, 0.09)
+    val cs = ArrayList<Offset>()
+    val ws = ArrayList<Float>()
+    for (i in ys.indices) {
+        cs.add(sc.pt(cx, ys[i] * hh * 1.02))
+        ws.add(sc.len(wf[i] * hh))
+    }
+    return ribbonPath(cs, ws)
+}
+
+/** Dibuja el maniquí 2.5D en la vista indicada; part permite mostrar solo la mitad superior o inferior. */
+fun DrawScope.drawBody(bm: BodyModel, view: BodyView, sc: Scene, dark: Boolean, part: BodyPart = BodyPart.FULL) {
+    val base = if (dark) Color(0xFFB4BCC8) else Color(0xFFE2D5C4)
+    val edge = shade(base, 0.62f)
     val front = view == BodyView.FRONT || view == BodyView.BACK
     val fx = if (view == BodyView.LEFT) -1.0 else 1.0
+    val showHead = part != BodyPart.LOWER
+    val showArms = part != BodyPart.LOWER
+    val showLegs = part != BodyPart.UPPER
 
-    // cabeza
-    val headCx = if (front) 0.0 else fx * bm.headH * 0.04
-    val headPath = Path()
-    headPath.addOval(
-        androidx.compose.ui.geometry.Rect(
-            sc.x(headCx - bm.headH * 0.40), sc.y(0.0),
-            sc.x(headCx + bm.headH * 0.40), sc.y(bm.headH * 1.02)
+    if (showLegs) {
+        drawOval(
+            Color.Black.copy(alpha = 0.16f),
+            topLeft = Offset(sc.x(-bm.hipHalf * 1.4), sc.y(bm.H * 0.978)),
+            size = Size(sc.len(bm.hipHalf * 2.8), sc.len(bm.H * 0.03))
         )
-    )
-    // cuello
+    }
+
+    val headCx = if (front) 0.0 else fx * bm.headH * 0.04
     val neckPath = ribbonPath(
         listOf(sc.pt(0.0, bm.headH * 0.85), sc.pt(0.0, bm.shY + 8.0)),
         listOf(sc.len(bm.neckHalf), sc.len(bm.neckHalf * 1.1))
     )
 
     if (front) {
-        // piernas
-        for (side in listOf(-1.0, 1.0)) {
-            val xt = side * bm.hipHalf * 0.50
-            val xk = side * bm.hipHalf * 0.46
-            val xa = side * bm.hipHalf * 0.42
-            val cs = listOf(
-                sc.pt(xt, bm.hipY), sc.pt(xt, bm.crotchY), sc.pt(xk, bm.kneeY),
-                sc.pt(xa, bm.ankleY), sc.pt(xa, bm.H * 0.985)
-            )
-            val ws = listOf(
-                sc.len(bm.thighHalf * 1.02), sc.len(bm.thighHalf), sc.len(bm.kneeHalf),
-                sc.len(bm.ankleHalf), sc.len(bm.ankleHalf * 0.9)
-            )
-            fillShaded(ribbonPath(cs, ws), base, edge)
-            val foot = Path()
-            foot.addOval(
-                androidx.compose.ui.geometry.Rect(
-                    sc.x(xa - bm.ankleHalf * 1.1), sc.y(bm.H * 0.965),
-                    sc.x(xa + bm.ankleHalf * 1.1), sc.y(bm.H * 0.995)
+        if (showLegs) {
+            for (side in listOf(-1.0, 1.0)) {
+                val xt = side * bm.hipHalf * 0.50
+                val xk = side * bm.hipHalf * 0.46
+                val xa = side * bm.hipHalf * 0.42
+                val yc = bm.kneeY + (bm.ankleY - bm.kneeY) * 0.35
+                val cs = listOf(
+                    sc.pt(xt, bm.hipY), sc.pt(xt, bm.crotchY), sc.pt(xk, bm.kneeY),
+                    sc.pt(xk * 0.99 + xa * 0.01, yc), sc.pt(xa, bm.ankleY), sc.pt(xa, bm.H * 0.985)
                 )
-            )
-            fillShaded(foot, base, edge)
+                val ws = listOf(
+                    sc.len(bm.thighHalf * 1.02), sc.len(bm.thighHalf), sc.len(bm.kneeHalf),
+                    sc.len(bm.kneeHalf * 0.93), sc.len(bm.ankleHalf), sc.len(bm.ankleHalf * 0.9)
+                )
+                fillShaded(ribbonPath(cs, ws), base, edge)
+                val foot = Path()
+                foot.addOval(
+                    androidx.compose.ui.geometry.Rect(
+                        sc.x(xa - bm.ankleHalf * 1.15), sc.y(bm.H * 0.962),
+                        sc.x(xa + bm.ankleHalf * 1.15), sc.y(bm.H * 0.995)
+                    )
+                )
+                fillShaded(foot, base, edge)
+            }
         }
-        // brazos
-        for (side in listOf(-1.0, 1.0)) {
-            val a0x = side * (bm.shoulderHalf - bm.armHalf * 0.9)
-            val a0y = bm.shY + bm.drop + bm.armHalf * 0.6
-            val ang = 0.14
-            val len = bm.armLen
-            val a1x = a0x + side * Math.sin(ang) * len * 0.5
-            val a1y = a0y + Math.cos(ang) * len * 0.5
-            val a2x = a0x + side * Math.sin(ang) * len * 0.98
-            val a2y = a0y + Math.cos(ang) * len * 0.98
-            val cs = listOf(sc.pt(a0x, a0y), sc.pt(a1x, a1y), sc.pt(a2x, a2y), sc.pt(a2x + side * 6.0, a2y + bm.H * 0.07))
-            val ws = listOf(
-                sc.len(bm.armHalf), sc.len(bm.armHalf * 0.85), sc.len(bm.wristHalf), sc.len(bm.wristHalf * 1.25)
-            )
-            fillShaded(ribbonPath(cs, ws), base, edge)
+        if (showArms) {
+            for (side in listOf(-1.0, 1.0)) {
+                val a0x = side * (bm.shoulderHalf - bm.armHalf * 0.9)
+                val a0y = bm.shY + bm.drop + bm.armHalf * 0.6
+                val ang = 0.14
+                val len = bm.armLen
+                val ts = doubleArrayOf(0.0, 0.28, 0.52, 0.76, 0.98)
+                val cs = ArrayList<Offset>()
+                for (t in ts) {
+                    cs.add(sc.pt(a0x + side * Math.sin(ang) * len * t, a0y + Math.cos(ang) * len * t))
+                }
+                val wx = a0x + side * Math.sin(ang) * len * 0.98
+                val wy = a0y + Math.cos(ang) * len * 0.98
+                cs.add(sc.pt(wx + side * 4.0, wy + bm.H * 0.040))
+                cs.add(sc.pt(wx + side * 8.0, wy + bm.H * 0.078))
+                val ws = listOf(
+                    sc.len(bm.armHalf), sc.len(bm.armHalf * 0.92), sc.len(bm.armHalf * 0.80),
+                    sc.len(bm.wristHalf * 1.05), sc.len(bm.wristHalf),
+                    sc.len(bm.wristHalf * 1.40), sc.len(bm.wristHalf * 0.55)
+                )
+                fillShaded(ribbonPath(cs, ws), base, edge)
+            }
         }
-        // torso
-        val st = listOf(
-            Pair(bm.shY - 6.0, bm.neckHalf * 1.3),
-            Pair(bm.shY + bm.drop * 0.6, bm.shoulderHalf * 0.98),
+        val raw = listOf(
+            Pair(bm.shY - 10.0, bm.neckHalf * 1.25),
+            Pair(bm.shY + bm.drop * 0.35, bm.neckHalf + (bm.shoulderHalf - bm.neckHalf) * 0.6),
+            Pair(bm.shY + bm.drop * 0.9 + 4.0, bm.shoulderHalf * 0.97),
+            Pair(bm.shY + (bm.armpitY - bm.shY) * 0.6, (bm.shoulderHalf * 0.97 + bm.chestHalf) / 2.0),
             Pair(bm.armpitY, bm.chestHalf),
             Pair(bm.armpitY + (bm.waistY - bm.armpitY) * 0.5, (bm.chestHalf + bm.waistHalf) / 2.0),
             Pair(bm.waistY, bm.waistHalf),
             Pair(bm.hipY, bm.hipHalf),
             Pair(bm.crotchY - 10.0, bm.hipHalf * 0.93)
         )
-        val cs = st.map { sc.pt(0.0, it.first) }
-        val ws = st.map { sc.len(it.second) }
-        fillShaded(ribbonPath(cs, ws), base, edge)
-        fillShaded(neckPath, base, edge)
-        fillShaded(headPath, base, edge)
+        val csT = ArrayList<Offset>()
+        val wsT = ArrayList<Float>()
+        var prevY = -1.0e9
+        for (r in raw) {
+            var yy = r.first
+            if (yy <= prevY) yy = prevY + 1.0
+            prevY = yy
+            csT.add(sc.pt(0.0, yy))
+            wsT.add(sc.len(r.second))
+        }
+        fillShaded(ribbonPath(csT, wsT), base, edge)
+        if (showHead) {
+            fillShaded(neckPath, base, edge)
+            fillShaded(headPath(bm, sc, headCx), base, edge)
+        }
+        // línea de cintura suave
+        val waistLine = Path()
+        waistLine.moveTo(sc.x(-bm.waistHalf * 0.95), sc.y(bm.waistY))
+        waistLine.lineTo(sc.x(bm.waistHalf * 0.95), sc.y(bm.waistY))
+        drawPath(waistLine, edge.copy(alpha = 0.22f), style = Stroke(width = 1f))
         if (view == BodyView.BACK) {
-            // línea de columna
             val spine = Path()
             spine.moveTo(sc.x(0.0), sc.y(bm.shY))
             spine.lineTo(sc.x(0.0), sc.y(bm.hipY))
             drawPath(spine, edge.copy(alpha = 0.5f), style = Stroke(width = 1f))
         }
     } else {
-        // pierna única
-        val lx = -fx * bm.hipD * 0.02
-        val legCs = listOf(
-            sc.pt(lx, bm.hipY), sc.pt(lx, bm.crotchY), sc.pt(lx + fx * 4.0, bm.kneeY),
-            sc.pt(lx, bm.ankleY), sc.pt(lx, bm.H * 0.985)
-        )
-        val legWs = listOf(
-            sc.len(bm.thighHalf * 1.08), sc.len(bm.thighHalf * 1.05), sc.len(bm.kneeHalf * 1.0),
-            sc.len(bm.ankleHalf), sc.len(bm.ankleHalf * 0.9)
-        )
-        fillShaded(ribbonPath(legCs, legWs), base, edge)
-        val foot = Path()
-        val fl = bm.H * 0.065
-        val fa = if (fx > 0) lx - bm.ankleHalf else lx - fl + bm.ankleHalf
-        foot.addOval(
-            androidx.compose.ui.geometry.Rect(
-                sc.x(fa), sc.y(bm.H * 0.965), sc.x(fa + fl), sc.y(bm.H * 0.995)
+        if (showLegs) {
+            val lx = -fx * bm.hipD * 0.02
+            val legCs = listOf(
+                sc.pt(lx, bm.hipY), sc.pt(lx, bm.crotchY), sc.pt(lx + fx * 4.0, bm.kneeY),
+                sc.pt(lx, bm.ankleY), sc.pt(lx, bm.H * 0.985)
             )
-        )
-        fillShaded(foot, base, edge)
-        // torso lateral
+            val legWs = listOf(
+                sc.len(bm.thighHalf * 1.08), sc.len(bm.thighHalf * 1.05), sc.len(bm.kneeHalf * 1.0),
+                sc.len(bm.ankleHalf), sc.len(bm.ankleHalf * 0.9)
+            )
+            fillShaded(ribbonPath(legCs, legWs), base, edge)
+            val foot = Path()
+            val fl = bm.H * 0.065
+            val fa = if (fx > 0) lx - bm.ankleHalf else lx - fl + bm.ankleHalf
+            foot.addOval(
+                androidx.compose.ui.geometry.Rect(
+                    sc.x(fa), sc.y(bm.H * 0.962), sc.x(fa + fl), sc.y(bm.H * 0.995)
+                )
+            )
+            fillShaded(foot, base, edge)
+        }
         val st = listOf(
             Triple(bm.shY - 6.0, 0.0, bm.neckHalf * 1.3),
             Triple(bm.armpitY - 40.0, fx * 0.03 * bm.chestD, bm.chestD * 0.92),
@@ -270,17 +345,20 @@ fun DrawScope.drawBody(bm: BodyModel, view: BodyView, sc: Scene, dark: Boolean) 
         val cs = st.map { sc.pt(it.second, it.first) }
         val ws = st.map { sc.len(it.third) }
         fillShaded(ribbonPath(cs, ws), base, edge)
-        fillShaded(neckPath, base, edge)
-        fillShaded(headPath, base, edge)
-        // brazo
-        val a0y = bm.shY + bm.drop + bm.armHalf * 0.6
-        val csA = listOf(
-            sc.pt(0.0, a0y), sc.pt(fx * 0.03 * bm.armLen, a0y + bm.armLen * 0.5),
-            sc.pt(fx * 0.07 * bm.armLen, a0y + bm.armLen * 0.97), sc.pt(fx * 0.08 * bm.armLen, a0y + bm.armLen * 0.97 + bm.H * 0.07)
-        )
-        val wsA = listOf(
-            sc.len(bm.armHalf), sc.len(bm.armHalf * 0.85), sc.len(bm.wristHalf), sc.len(bm.wristHalf * 1.25)
-        )
-        fillShaded(ribbonPath(csA, wsA), shade(base, 1.04f), edge)
+        if (showHead) {
+            fillShaded(neckPath, base, edge)
+            fillShaded(headPath(bm, sc, headCx), base, edge)
+        }
+        if (showArms) {
+            val a0y = bm.shY + bm.drop + bm.armHalf * 0.6
+            val csA = listOf(
+                sc.pt(0.0, a0y), sc.pt(fx * 0.03 * bm.armLen, a0y + bm.armLen * 0.5),
+                sc.pt(fx * 0.07 * bm.armLen, a0y + bm.armLen * 0.97), sc.pt(fx * 0.08 * bm.armLen, a0y + bm.armLen * 0.97 + bm.H * 0.07)
+            )
+            val wsA = listOf(
+                sc.len(bm.armHalf), sc.len(bm.armHalf * 0.85), sc.len(bm.wristHalf), sc.len(bm.wristHalf * 1.25)
+            )
+            fillShaded(ribbonPath(csA, wsA), shade(base, 1.04f), edge)
+        }
     }
 }

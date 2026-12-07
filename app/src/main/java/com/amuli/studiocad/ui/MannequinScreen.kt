@@ -21,11 +21,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amuli.studiocad.mannequin.BodyModel
+import com.amuli.studiocad.mannequin.BodyPart
 import com.amuli.studiocad.mannequin.BodyView
 import com.amuli.studiocad.mannequin.GarmentStyle
 import com.amuli.studiocad.mannequin.Machine
@@ -65,6 +67,7 @@ private fun MachinePicker(current: Machine, enabled: Boolean, onPick: (Machine) 
 fun MannequinScreen(store: AppStore) {
     var view by remember { mutableStateOf(BodyView.FRONT) }
     var finished by remember { mutableStateOf(true) }
+    var partSel by remember { mutableStateOf(0) }
     val table = store.table()
     val g = store.garment
     val fabric = store.fabric()
@@ -80,6 +83,11 @@ fun MannequinScreen(store: AppStore) {
     val hasPlacket = info.isTop && g.top.placket != PlacketStyle.NONE
     val hasPockets = info.pockets.isNotEmpty()
     val ops = MachineRules.opsFor(info.isTop, info.hasSleeve, hasPlacket, hasPockets)
+    val part: BodyPart = if (partSel == 1) BodyPart.UPPER
+    else if (partSel == 2) BodyPart.LOWER
+    else if (partSel == 3) BodyPart.FULL
+    else if (info.isTop) BodyPart.UPPER
+    else BodyPart.LOWER
     val bg = if (dark) Color(0xFF1D2329) else Color(0xFFF6EEE2)
     val floor = if (dark) Color(0xFF3A444E) else Color(0xFFD8C9B0)
 
@@ -95,19 +103,29 @@ fun MannequinScreen(store: AppStore) {
                 Chip("Prenda terminada (ya cosida)", finished) { finished = true }
                 Chip("Al corte (molde)", !finished) { finished = false }
             }
+            ChipRow {
+                Chip("Automático (" + (if (info.isTop) "superior" else "inferior") + ")", partSel == 0) { partSel = 0 }
+                Chip("Solo superior", partSel == 1) { partSel = 1 }
+                Chip("Solo inferior", partSel == 2) { partSel = 2 }
+                Chip("Cuerpo completo", partSel == 3) { partSel = 3 }
+            }
             ChipRow { for (s in table.sizes) Chip(s, s == curSize) { store.updateSize(s) } }
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(470.dp)
+                    .clipToBounds()
             ) {
                 drawRect(bg)
                 if (!finished) {
                     drawMolds(moldPieces, fabric, dark)
                 } else {
-                    val sc = Scene.fit(bm, size.width, size.height)
-                    drawLine(floor, Offset(0f, sc.y(bm.H)), Offset(size.width, sc.y(bm.H)), strokeWidth = 3f)
-                    drawBody(bm, view, sc, dark)
+                    val hem = if (info.isTop) bm.shY + info.bodyLenF + info.bandH else bm.H
+                    val sc = Scene.fitPart(bm, size.width, size.height, part, hem)
+                    if (part != BodyPart.UPPER) {
+                        drawLine(floor, Offset(0f, sc.y(bm.H)), Offset(size.width, sc.y(bm.H)), strokeWidth = 3f)
+                    }
+                    drawBody(bm, view, sc, dark, part)
                     drawGarment(bm, view, sc, GarmentStyle(fabric, g, built, machineFor, dark))
                     label(view.label, 12f, 28f, if (dark) Color.White else Color.Black, 26f, false)
                 }

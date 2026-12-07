@@ -288,4 +288,119 @@ object PieceOps {
         for (i in 0 until n) seam.add(10.0)
         return PatternPiece(id, name, nodes, seam, grain)
     }
+
+    private fun normalizeOrigin(p: PatternPiece): PatternPiece {
+        val b = Geo.bounds(p.sewPolygon(false, 12))
+        return moveAll(p, -b.minX, -b.minY)
+    }
+
+    /** Espejo horizontal (izquierda <-> derecha). */
+    fun flipH(p: PatternPiece): PatternPiece {
+        val nn = p.nodes.map { BezierNode(-it.x, it.y, -it.inX, it.inY, -it.outX, it.outY, it.smooth) }
+        val g = GrainLine(-p.grain.x1, p.grain.y1, -p.grain.x2, p.grain.y2, p.grain.locked)
+        val mm = p.marks.map { Mark(it.kind, -it.x, it.y, it.label) }
+        return normalizeOrigin(p.copy(nodes = nn, grain = g, marks = mm))
+    }
+
+    /** Gira 90° (no aplica a piezas con doblez: el pliegue debe quedar vertical). */
+    fun rotate90(p: PatternPiece): PatternPiece {
+        if (p.onFold) return p
+        val nn = p.nodes.map { BezierNode(-it.y, it.x, -it.inY, it.inX, -it.outY, it.outX, it.smooth) }
+        val g = GrainLine(-p.grain.y1, p.grain.x1, -p.grain.y2, p.grain.x2, p.grain.locked)
+        val mm = p.marks.map { Mark(it.kind, -it.y, it.x, it.label) }
+        return normalizeOrigin(p.copy(nodes = nn, grain = g, marks = mm))
+    }
+
+    /** Lleva la pieza a un ancho y alto exactos (mm), medidos sobre su contorno de costura. */
+    fun scaleTo(p: PatternPiece, widthMm: Double, heightMm: Double): PatternPiece {
+        val b = p.bounds()
+        if (b.w < 1.0 || b.h < 1.0 || widthMm < 1.0 || heightMm < 1.0) return p
+        return normalizeOrigin(p.scaled(widthMm / b.w, heightMm / b.h))
+    }
+
+    fun canFold(p: PatternPiece, edge: Int): Boolean {
+        val n = p.nodes.size
+        if (edge < 0 || edge >= n) return false
+        val a = p.nodes[edge]
+        val b = p.nodes[(edge + 1) % n]
+        return Math.abs(a.x - b.x) < 1.0 && !Geo.edgeIsCurved(a, b)
+    }
+
+    /** Marca una arista recta y vertical como doblez (sin margen de costura). */
+    fun setFold(p: PatternPiece, edge: Int): PatternPiece {
+        if (!canFold(p, edge)) return p
+        return setSeam(p.copy(onFold = true, foldEdge = edge), edge, 0.0)
+    }
+
+    fun unfold(p: PatternPiece): PatternPiece {
+        if (!p.onFold) return p
+        return setSeam(p.copy(onFold = false, foldEdge = -1), p.foldEdge, 10.0)
+    }
+
+    /**
+     * Pieza a partir de un contorno detectado: las esquinas marcadas (giro mayor a cornerDeg)
+     * quedan rectas y el resto se suaviza. Si foldX es un numero, los puntos sobre esa vertical
+     * forman el doblez de una pieza que es la mitad de la prenda.
+     */
+    fun fromContour(id: String, name: String, pts: List<Pt>, cornerDeg: Double, foldX: Double): PatternPiece {
+        val n = pts.size
+        val hasFold = !foldX.isNaN()
+        val nodes = ArrayList<BezierNode>()
+        for (i in 0 until n) {
+            val prev = pts[(i + n - 1) % n]
+            val cur = pts[i]
+            val next = pts[(i + 1) % n]
+            val ax = cur.x - prev.x
+            val ay = cur.y - prev.y
+            val bx = next.x - cur.x
+            val by = next.y - cur.y
+            val la = Math.sqrt(ax * ax + ay * ay)
+            val lb = Math.sqrt(bx * bx + by * by)
+            var corner = true
+            if (la > 1e-9 && lb > 1e-9) {
+                val cosA = ((ax * bx + ay * by) / (la * lb)).coerceIn(-1.0, 1.0)
+                corner = Math.toDegrees(Math.acos(cosA)) > cornerDeg
+            }
+            if (hasFold && Math.abs(cur.x - foldX) < 0.6) corner = true
+            if (corner) {
+                nodes.add(BezierNode(cur.x, cur.y))
+            } else {
+                val dx = next.x - prev.x
+                val dy = next.y - prev.y
+                val dl = Math.sqrt(dx * dx + dy * dy)
+                val k = Math.min(la, lb) / 3.0
+                val ox = if (dl > 1e-9) dx / dl * k else 0.0
+                val oy = if (dl > 1e-9) dy / dl * k else 0.0
+                nodes.add(BezierNode(cur.x, cur.y, -ox, -oy, ox, oy, true))
+            }
+        }
+        val b = Geo.bounds(pts)
+        val cx = (b.minX + b.maxX) / 2.0
+        val grain = GrainLine(cx, b.minY + b.h * 0.2, cx, b.minY + b.h * 0.8, true)
+        val seam = ArrayList<Double>()
+        for (i in 0 until n) seam.add(10.0)
+        var piece = PatternPiece(id, name, nodes, seam, grain)
+        if (hasFold) {
+            var bestEdge = -1
+            var bestLen = 0.0
+            for (i in 0 until n) {
+                val a = pts[i]
+                val c = pts[(i + 1) % n]
+                if (Math.abs(a.x - foldX) < 0.6 && Math.abs(c.x - foldX) < 0.6) {
+                    val l = Math.abs(a.y - c.y)
+                    if (l > bestLen) {
+                        bestLen = l
+                        bestEdge = i
+                    }
+                }
+            }
+            if (bestEdge >= 0) {
+                piece = piece.copy(onFold = true, foldEdge = bestEdge)
+                piece = setSeam(piece, bestEdge, 0.0)
+                val gx = foldX + (if (b.maxX - foldX > foldX - b.minX) 1.0 else -1.0) * Math.min(b.w, 1.0e6) * 0.15
+                piece = piece.copy(grain = GrainLine(gx, b.minY + b.h * 0.2, gx, b.minY + b.h * 0.8, true))
+            }
+        }
+        return piece
+    }
 }

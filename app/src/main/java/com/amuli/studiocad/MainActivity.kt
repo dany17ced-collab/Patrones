@@ -11,9 +11,17 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        store = AppStore(applicationContext)
+        CrashLog.install(this)
+        val crash = CrashLog.read(this)
+        store = try {
+            AppStore(applicationContext)
+        } catch (e: Throwable) {
+            // datos guardados dañados: se limpian para poder abrir la app
+            getSharedPreferences("amuli_studio_cad", MODE_PRIVATE).edit().clear().apply()
+            AppStore(applicationContext)
+        }
         setContent {
-            AmuliApp(store)
+            AmuliApp(store, crash) { CrashLog.clear(applicationContext) }
         }
     }
 

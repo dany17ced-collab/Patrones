@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -363,6 +365,7 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
     val accent = MaterialTheme.colorScheme.tertiary
     val gold = MaterialTheme.colorScheme.secondary
     val p = st.piece
+    var showScale by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Canvas(
@@ -527,6 +530,52 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
                     if (st.selNode >= 0) st.commit(PieceOps.makeSmooth(st.piece, st.selNode))
                 })
             }
+            ChipRow {
+                GhostButton("⇋ Espejo", {
+                    st.commit(PieceOps.flipH(st.piece))
+                    st.fit()
+                })
+                SpacerW(6)
+                GhostButton("⟳ Girar 90°", {
+                    if (st.piece.onFold) {
+                        st.msg = "Una pieza al doblez no se puede girar: quita el doblez primero."
+                    } else {
+                        st.commit(PieceOps.rotate90(st.piece))
+                        st.fit()
+                    }
+                })
+                SpacerW(6)
+                GhostButton("＋5 %", {
+                    val bb = st.piece.bounds()
+                    st.commit(PieceOps.scaleTo(st.piece, bb.w * 1.05, bb.h * 1.05))
+                    st.fit()
+                })
+                SpacerW(6)
+                GhostButton("－5 %", {
+                    val bb = st.piece.bounds()
+                    st.commit(PieceOps.scaleTo(st.piece, bb.w * 0.95, bb.h * 0.95))
+                    st.fit()
+                })
+                SpacerW(6)
+                GhostButton("📏 Medida exacta", { showScale = true })
+                SpacerW(6)
+                GhostButton(if (p.onFold) "Quitar doblez" else "Doblez en arista", {
+                    if (st.piece.onFold) {
+                        st.commit(PieceOps.unfold(st.piece))
+                        st.msg = ""
+                    } else {
+                        val e = st.selEdge
+                        if (e < 0) {
+                            st.msg = "En modo Margen toca la arista que será el doblez (recta y vertical)."
+                        } else if (!PieceOps.canFold(st.piece, e)) {
+                            st.msg = "Esa arista no es recta y vertical."
+                        } else {
+                            st.commit(PieceOps.setFold(st.piece, e))
+                            st.msg = ""
+                        }
+                    }
+                })
+            }
             if (st.msg.isNotEmpty()) Text(st.msg, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             when (st.mode) {
                 EdMode.MOVE -> Text(
@@ -614,4 +663,50 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
             )
         }
     }
+
+    if (showScale) {
+        ScaleDialog(
+            p = st.piece,
+            cm = cm,
+            onApply = { wMm, hMm ->
+                st.commit(PieceOps.scaleTo(st.piece, wMm, hMm))
+                st.fit()
+                showScale = false
+            },
+            onDismiss = { showScale = false }
+        )
+    }
+}
+
+@Composable
+private fun ScaleDialog(p: PatternPiece, cm: Boolean, onApply: (Double, Double) -> Unit, onDismiss: () -> Unit) {
+    val b = p.bounds()
+    var wMm by remember { mutableStateOf(b.w) }
+    var hMm by remember { mutableStateOf(b.h) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Medida exacta de la pieza") },
+        text = {
+            Column {
+                Text(
+                    "Medidas actuales (contorno de costura): " + fmtLen(b.w, cm) + " × " + fmtLen(b.h, cm) + " " + unitName(cm),
+                    fontSize = 12.sp
+                )
+                Row {
+                    NumField(
+                        if (cm) wMm / 10.0 else wMm, "sw", "Ancho (" + unitName(cm) + ")",
+                        { if (it > 0.5) wMm = if (cm) it * 10.0 else it }, Modifier.weight(1f)
+                    )
+                    SpacerW(6)
+                    NumField(
+                        if (cm) hMm / 10.0 else hMm, "sh", "Alto (" + unitName(cm) + ")",
+                        { if (it > 0.5) hMm = if (cm) it * 10.0 else it }, Modifier.weight(1f)
+                    )
+                }
+                if (p.onFold) Text("Esta pieza va al doblez: el ancho es el de la mitad.", fontSize = 11.sp)
+            }
+        },
+        confirmButton = { TextButton(onClick = { onApply(wMm, hMm) }) { Text("Aplicar") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } }
+    )
 }

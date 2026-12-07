@@ -7,13 +7,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -33,8 +40,10 @@ enum class Screen {
 }
 
 @Composable
-fun AmuliApp(store: AppStore) {
+fun AmuliApp(store: AppStore, crash: String? = null, onCrashShown: () -> Unit = {}) {
     AppTheme(dark = store.dark) {
+        var crashText by remember { mutableStateOf(crash) }
+        val clip = LocalClipboardManager.current
         var screen by remember { mutableStateOf(Screen.HOME) }
         var editing by remember { mutableStateOf<PatternPiece?>(null) }
         val go: (Screen) -> Unit = { screen = it }
@@ -118,6 +127,30 @@ fun AmuliApp(store: AppStore) {
                     }
                 }
             }
+        }
+
+        val ct = crashText
+        if (ct != null) {
+            AlertDialog(
+                onDismissRequest = {
+                    crashText = null
+                    onCrashShown()
+                },
+                title = { Text("La app se cerró la última vez") },
+                text = {
+                    Column(modifier = Modifier.verticalScroll(rememberScrollState()).heightIn(max = 360.dp)) {
+                        Text("Copia este texto y envíalo para corregir el error:", fontSize = 12.sp)
+                        Text(ct, fontSize = 10.sp)
+                    }
+                },
+                confirmButton = { TextButton(onClick = { clip.setText(AnnotatedString(ct)) }) { Text("Copiar") } },
+                dismissButton = {
+                    TextButton(onClick = {
+                        crashText = null
+                        onCrashShown()
+                    }) { Text("Cerrar") }
+                }
+            )
         }
     }
 }

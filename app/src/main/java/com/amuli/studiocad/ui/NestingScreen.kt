@@ -3,6 +3,7 @@ package com.amuli.studiocad.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -43,6 +45,9 @@ import com.amuli.studiocad.export.SizePalette
 import com.amuli.studiocad.mannequin.label
 import com.amuli.studiocad.model.AppStore
 import com.amuli.studiocad.nesting.CutItem
+import com.amuli.studiocad.nesting.FabricMode
+import com.amuli.studiocad.nesting.NestRules
+import com.amuli.studiocad.nesting.NestStrategy
 import com.amuli.studiocad.nesting.NestConfig
 import com.amuli.studiocad.nesting.Nester
 import com.amuli.studiocad.nesting.Placement
@@ -61,12 +66,12 @@ class NestView {
     var cw = 0f
     var ch = 0f
     var dragMode = 0
-    var cfg: NestConfig = NestConfig(1500.0, 10.0, 6.0, false)
+    var cfg: NestConfig = NestConfig(1500.0, 10.0, 6.0, FabricMode.OPEN)
 
     fun fit() {
         val gs = Nester.geoms(placements, cfg)
         val m = Nester.metrics(gs, cfg, unplaced)
-        val w = if (cfg.folded) cfg.fabricW / 2.0 else cfg.fabricW
+        val w = Nester.layoutWidth(cfg)
         val l = if (m.lengthMm < 500.0) 500.0 else m.lengthMm
         if (cw <= 0f || ch <= 0f) return
         val s = min(cw / (w.toFloat() + 40f), ch / (l.toFloat() + 40f))
@@ -83,13 +88,28 @@ class NestView {
 @Composable
 fun NestingScreen(store: AppStore) {
     val ctx = LocalContext.current
-    val nv = remember { NestView() }
+    val nvMain = remember { NestView() }
+    val nvRib = remember { NestView() }
+    var tab by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var extraMain by remember { mutableStateOf(0) }
+    var extraRib by remember { mutableStateOf(0) }
     var exported by remember { mutableStateOf<File?>(null) }
     var paper by remember { mutableStateOf(Paper.A4) }
     var showSettings by remember { mutableStateOf(true) }
-    val cfg = NestConfig(store.fabricW, store.margin, store.gap, store.folded)
-    nv.cfg = cfg
+
+    val cfgMain = NestConfig(store.fabricW, store.margin, store.gap, store.fabricMode, store.strategy, store.effort, store.oneWay)
+    val ribMode = if (store.ribTubular) FabricMode.TUBULAR else FabricMode.OPEN
+    val cfgRib = NestConfig(store.ribW, store.margin, store.gap, ribMode, NestStrategy.AUTO, store.effort, false)
+    nvMain.cfg = cfgMain
+    nvRib.cfg = cfgRib
+    val ribActive = !store.ribSame
+    val curTab = if (ribActive) tab else 0
+    val nv = if (curTab == 0) nvMain else nvRib
+    val cfg = if (curTab == 0) cfgMain else cfgRib
+    val extra = if (curTab == 0) extraMain else extraRib
+
     val geoms = remember(nv.placements, cfg) { Nester.geoms(nv.placements, cfg) }
     val metrics = remember(geoms, cfg, nv.unplaced) { Nester.metrics(geoms, cfg, nv.unplaced) }
     val table = store.table()
@@ -103,31 +123,68 @@ fun NestingScreen(store: AppStore) {
         if (!any) store.setQty(store.size, 1)
     }
 
-    fun buildItems(): List<CutItem> {
+    fun buildItems(rib: Boolean): List<CutItem> {
         val items = ArrayList<CutItem>()
         for (s in store.table().sizes) {
             val q = store.qty(s)
-            if (q > 0) for (p in store.piecesFor(s)) items.add(CutItem(p, p.cutQty * q))
+            if (q > 0) {
+                for (p in store.piecesFor(s)) {
+                    val isRib = NestRules.isRib(p) && !store.ribSame
+                    if (isRib == rib) items.add(CutItem(p, p.cutQty * q))
+                }
+            }
         }
         if (store.includeCustom) {
-            for (p in store.customPieces) items.add(CutItem(p.copy(sizeLabel = "Propio"), p.cutQty))
+            val sizes = store.table().sizes
+            for (p in store.customPieces) {
+                val isRib = NestRules.isRib(p) && !store.ribSame
+                if (isRib != rib) continue
+                if (sizes.contains(p.sizeLabel)) {
+                    val q = store.qty(p.sizeLabel)
+                    if (q > 0) items.add(CutItem(p, p.cutQty * q))
+                } else {
+                    items.add(CutItem(p.copy(sizeLabel = "Propio"), p.cutQty))
+                }
+            }
         }
         return items
     }
 
     fun runNest() {
-        val items = buildItems()
-        if (items.isEmpty()) {
+        if (busy) return
+        val mainItems = buildItems(false)
+        val ribItems = buildItems(true)
+        if (mainItems.isEmpty() && ribItems.isEmpty()) {
             status = "Define la curva de corte (cantidades por talla)."
             return
         }
-        val res = Nester.nest(items, cfg)
-        nv.placements = res.first
-        nv.unplaced = res.second
-        nv.overlaps = emptySet()
-        nv.selected = -1
-        nv.fit()
-        status = "Acomodo listo: " + res.first.size + " piezas."
+        busy = true
+        status = "Calculando el mejor acomodo…"
+        val cm = cfgMain
+        val cr = cfgRib
+        Thread {
+            try {
+                val rm = Nester.nest(mainItems, cm)
+                val rr = Nester.nest(ribItems, cr)
+                nvMain.placements = rm.first
+                nvMain.unplaced = rm.second
+                nvMain.overlaps = emptySet()
+                nvMain.selected = -1
+                nvRib.placements = rr.first
+                nvRib.unplaced = rr.second
+                nvRib.overlaps = emptySet()
+                nvRib.selected = -1
+                extraMain = Nester.extraPieces(mainItems, cm)
+                extraRib = Nester.extraPieces(ribItems, cr)
+                nvMain.fit()
+                nvRib.fit()
+                status = "Acomodo listo: " + rm.first.size + " piezas en tela principal" +
+                    (if (ribItems.isNotEmpty()) " y " + rr.first.size + " en rib." else ".")
+            } catch (e: Throwable) {
+                status = "Error al acomodar: " + (e.message ?: e.toString())
+            }
+            busy = false
+        }.start()
     }
 
     fun runExport(kind: String) {
@@ -137,7 +194,8 @@ fun NestingScreen(store: AppStore) {
         }
         val gs = Nester.geoms(nv.placements, cfg)
         val m = Nester.metrics(gs, cfg, nv.unplaced)
-        val title = store.garment.id + "_" + String.format(Locale.US, "%.2fm", m.lengthMm / 1000.0)
+        val suffix = if (curTab == 1) "_rib_" else "_"
+        val title = store.garment.id + suffix + String.format(Locale.US, "%.2fm", m.lengthMm / 1000.0)
         status = "Exportando…"
         Thread {
             try {
@@ -155,6 +213,21 @@ fun NestingScreen(store: AppStore) {
         }.start()
     }
 
+    fun setMode(m: FabricMode) {
+        store.fabricMode = m
+        if (m == FabricMode.TUBULAR && store.fabricW > 1200.0) store.fabricW = 800.0
+        if (m != FabricMode.TUBULAR && store.fabricW < 1200.0) store.fabricW = 1500.0
+        store.save()
+    }
+
+    var garments = 0
+    for (s in table.sizes) garments += store.qty(s)
+    val widthOptions: List<Double> = if (store.fabricMode == FabricMode.TUBULAR) {
+        listOf(600.0, 700.0, 800.0, 900.0, 1000.0)
+    } else {
+        listOf(1500.0, 1600.0, 1800.0)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -167,9 +240,28 @@ fun NestingScreen(store: AppStore) {
                 GhostButton(if (showSettings) "Ocultar" else "Mostrar", { showSettings = !showSettings })
             }
             if (showSettings) {
-                Text("Ancho útil de tela", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("Cómo se tiende la tela", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 ChipRow {
-                    for (w in listOf(1500.0, 1600.0, 1800.0)) {
+                    for (m in FabricMode.values()) {
+                        Chip(m.label, store.fabricMode == m) { setMode(m) }
+                    }
+                }
+                Text(
+                    if (store.fabricMode == FabricMode.OPEN) {
+                        "Una capa: cada pieza se corta una vez y las piezas con doblez se tienden completas."
+                    } else if (store.fabricMode == FabricMode.FOLDED) {
+                        "Tela abierta doblada: se usa la mitad del ancho, las piezas con doblez se pegan al pliegue y todo se corta en 2 capas."
+                    } else {
+                        "Tubo cerrado: el ancho es el ancho plano del tubo (ej. 80 cm). Se cortan 2 capas a la vez con piezas completas, por eso las cantidades se reparten de a pares."
+                    },
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    if (store.fabricMode == FabricMode.TUBULAR) "Ancho plano del tubo" else "Ancho útil de tela",
+                    fontSize = 12.sp, fontWeight = FontWeight.Bold
+                )
+                ChipRow {
+                    for (w in widthOptions) {
                         Chip(fmtNum(w / 1000.0) + " m", store.fabricW == w) {
                             store.fabricW = w
                             store.save()
@@ -177,7 +269,7 @@ fun NestingScreen(store: AppStore) {
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    NumField(store.fabricW / 10.0, listOf(1500.0, 1600.0, 1800.0).firstOrNull { it == store.fabricW } ?: -1.0, "Ancho (cm)", {
+                    NumField(store.fabricW / 10.0, store.fabricMode, "Ancho (cm)", {
                         if (it > 20.0) {
                             store.fabricW = it * 10.0
                             store.save()
@@ -194,17 +286,72 @@ fun NestingScreen(store: AppStore) {
                         store.save()
                     }, Modifier.weight(1f))
                 }
+                Text("Orden del tendido", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 ChipRow {
-                    Chip("Tela abierta", !store.folded) {
-                        store.folded = false
+                    for (s in NestStrategy.values()) {
+                        Chip(s.label, store.strategy == s) {
+                            store.strategy = s
+                            store.save()
+                        }
+                    }
+                }
+                Text("Calidad del cálculo", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                ChipRow {
+                    Chip("Rápido", store.effort == 0) {
+                        store.effort = 0
                         store.save()
                     }
-                    Chip("Doblada / tubular (al lomo)", store.folded) {
-                        store.folded = true
+                    Chip("Normal", store.effort == 1) {
+                        store.effort = 1
+                        store.save()
+                    }
+                    Chip("Máximo ahorro", store.effort == 2) {
+                        store.effort = 2
                         store.save()
                     }
                 }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = store.oneWay, onCheckedChange = {
+                        store.oneWay = it
+                        store.save()
+                    })
+                    Text("  Tela con dirección (un solo sentido, sin girar 180°)", fontSize = 12.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = store.ribSame, onCheckedChange = {
+                        store.ribSame = it
+                        store.save()
+                    })
+                    Text("  Cuello y puños en la misma tela (sin tendido aparte)", fontSize = 12.sp)
+                }
+                if (!store.ribSame) {
+                    Text("Tela del rib (cuello, puños, basta)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        NumField(store.ribW / 10.0, "rib", "Ancho rib (cm)", {
+                            if (it > 5.0) {
+                                store.ribW = it * 10.0
+                                store.save()
+                            }
+                        }, Modifier.weight(1f))
+                        SpacerW(6)
+                        Chip("Tubular", store.ribTubular) {
+                            store.ribTubular = true
+                            store.save()
+                        }
+                        Chip("Abierto", !store.ribTubular) {
+                            store.ribTubular = false
+                            store.save()
+                        }
+                    }
+                }
                 Text("Curva de corte (prendas por talla)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                ChipRow {
+                    GhostButton("Todas ×1", { for (s in table.sizes) store.setQty(s, 1) })
+                    SpacerW(6)
+                    GhostButton("Todas ×2", { for (s in table.sizes) store.setQty(s, 2) })
+                    SpacerW(6)
+                    GhostButton("Borrar", { for (s in table.sizes) store.setQty(s, 0) })
+                }
                 for (s in table.sizes) {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
@@ -223,17 +370,32 @@ fun NestingScreen(store: AppStore) {
                     })
                     Text("  Incluir mis moldes propios (" + store.customPieces.size + ")", fontSize = 12.sp)
                 }
-                Text(
-                    if (store.folded) "Al lomo: las piezas con doblez se pegan al pliegue y el resto se corta por pares."
-                    else "Hilo bloqueado a 0°/180°; solo giran las piezas con rotación libre.",
-                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    NumField(store.gsm, "gsm", "Gramaje de la tela (g/m²)", {
+                        if (it > 20.0) {
+                            store.gsm = it
+                            store.save()
+                        }
+                    }, Modifier.weight(1f))
+                }
             }
             SpacerH(6)
-            PrimaryButton("🧩 Acomodar automáticamente", { runNest() })
+            PrimaryButton(if (busy) "Calculando…" else "🧩 Acomodar automáticamente", { runNest() })
         }
 
         SectionCard("Resultado en vivo") {
+            if (ribActive) {
+                ChipRow {
+                    Chip("Tela principal", curTab == 0) {
+                        tab = 0
+                        if (nvMain.scale == 0f) nvMain.fit()
+                    }
+                    Chip("Tendido del rib", curTab == 1) {
+                        tab = 1
+                        if (nvRib.scale == 0f) nvRib.fit()
+                    }
+                }
+            }
             val lenM = metrics.lengthMm / 1000.0
             Text(
                 "Largo de tendido: " + String.format(Locale.US, "%.2f", lenM) + " m",
@@ -244,9 +406,24 @@ fun NestingScreen(store: AppStore) {
                     String.format(Locale.US, "%.1f", metrics.wastePct) + " %",
                 fontSize = 14.sp
             )
+            if (metrics.lengthMm > 0.0) {
+                val kg = Nester.fabricAreaMm2(cfg, metrics.lengthMm) / 1.0e6 * store.gsm / 1000.0
+                var line = "Tela necesaria: " + String.format(Locale.US, "%.2f", kg) + " kg (" +
+                    String.format(Locale.US, "%.0f", store.gsm) + " g/m²)"
+                if (garments > 0 && curTab == 0) {
+                    line += "  ·  " + String.format(Locale.US, "%.2f", lenM / garments) + " m por prenda"
+                }
+                Text(line, fontSize = 12.sp)
+            }
             if (metrics.unplaced > 0) {
                 Text(
                     "⚠ " + metrics.unplaced + " piezas no caben en el ancho de tela.",
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.error
+                )
+            }
+            if (extra > 0) {
+                Text(
+                    "⚠ Al cortar en doble capa sobran " + extra + " piezas por cantidades impares. Usa pares de prendas por talla para no desperdiciar tela.",
                     fontSize = 12.sp, color = MaterialTheme.colorScheme.error
                 )
             }
@@ -285,12 +462,16 @@ fun NestingScreen(store: AppStore) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(430.dp)
+                    .clipToBounds()
                     .onSizeChanged { sz ->
-                        nv.cw = sz.width.toFloat()
-                        nv.ch = sz.height.toFloat()
-                        if (nv.scale == 0f) nv.fit()
+                        nvMain.cw = sz.width.toFloat()
+                        nvMain.ch = sz.height.toFloat()
+                        nvRib.cw = sz.width.toFloat()
+                        nvRib.ch = sz.height.toFloat()
+                        if (nvMain.scale == 0f) nvMain.fit()
+                        if (nvRib.scale == 0f) nvRib.fit()
                     }
-                    .pointerInput(Unit) {
+                    .pointerInput(curTab) {
                         detectDragGestures(
                             onDragStart = { off ->
                                 nv.dragMode = 0
@@ -335,7 +516,7 @@ fun NestingScreen(store: AppStore) {
                 drawRect(canvasBg)
                 val sc = nv.scale
                 if (sc > 0f) {
-                    val w = if (cfg.folded) cfg.fabricW / 2.0 else cfg.fabricW
+                    val w = Nester.layoutWidth(cfg)
                     val l = if (metrics.lengthMm < 500.0) 500.0 else metrics.lengthMm
                     val tl = Offset(nv.ox, nv.oy)
                     drawRect(fabricBg, topLeft = tl, size = Size((w * sc).toFloat(), (l * sc).toFloat()))
@@ -343,7 +524,6 @@ fun NestingScreen(store: AppStore) {
                     if (cfg.folded) {
                         drawLine(Color(0xFFE0B64A), tl, Offset(tl.x, tl.y + (l * sc).toFloat()), strokeWidth = 5f)
                     }
-                    // regla de metros
                     var y = 0.0
                     while (y <= l) {
                         val yy = nv.oy + (y * sc).toFloat()
@@ -401,7 +581,7 @@ fun NestingScreen(store: AppStore) {
             }
             if (status.isNotEmpty()) Text(status, fontSize = 12.sp)
             Text(
-                "El rollo incluye cuadro de calibración 10×10 cm y etiquetas de pieza/talla/hilo. El mosaico trae marcas de cruce, bordes de pegado y numeración de fila/columna.",
+                "Se exporta el tendido que estás viendo (tela principal o rib). El rollo incluye cuadro de calibración 10×10 cm y etiquetas de pieza/talla/hilo. El mosaico trae marcas de cruce, bordes de pegado y numeración de fila/columna.",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
