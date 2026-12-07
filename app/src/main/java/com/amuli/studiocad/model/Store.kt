@@ -327,7 +327,7 @@ class AppStore(private val ctx: Context) {
         save()
     }
 
-    fun setSize(s: String) {
+    fun updateSize(s: String) {
         size = s
         save()
     }
@@ -379,7 +379,7 @@ class AppStore(private val ctx: Context) {
         save()
     }
 
-    fun setDark(v: Boolean) {
+    fun updateDark(v: Boolean) {
         dark = v
         save()
     }

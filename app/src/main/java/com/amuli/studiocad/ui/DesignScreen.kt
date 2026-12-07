@@ -206,7 +206,7 @@ fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch
         }
 
         SectionCard("Piezas de la talla " + store.size + " · " + store.fabric().name) {
-            ChipRow { for (s in store.table().sizes) Chip(s, s == store.size) { store.setSize(s) } }
+            ChipRow { for (s in store.table().sizes) Chip(s, s == store.size) { store.updateSize(s) } }
             Text(
                 "Toca una pieza para editar nodos, curvas, piquetes, hilo, marcas y márgenes. ✎ = pieza editada.",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant

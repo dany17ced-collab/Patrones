@@ -95,7 +95,7 @@ fun MannequinScreen(store: AppStore) {
                 Chip("Prenda terminada (ya cosida)", finished) { finished = true }
                 Chip("Al corte (molde)", !finished) { finished = false }
             }
-            ChipRow { for (s in table.sizes) Chip(s, s == curSize) { store.setSize(s) } }
+            ChipRow { for (s in table.sizes) Chip(s, s == curSize) { store.updateSize(s) } }
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()

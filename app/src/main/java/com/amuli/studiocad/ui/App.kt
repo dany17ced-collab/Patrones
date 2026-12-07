@@ -58,7 +58,7 @@ fun AmuliApp(store: AppStore) {
                     )
                     Box(
                         modifier = Modifier
-                            .clickable { store.setDark(!store.dark) }
+                            .clickable { store.updateDark(!store.dark) }
                             .padding(6.dp)
                     ) {
                         Text(if (store.dark) "☀️ Claro" else "🌙 Oscuro", fontSize = 14.sp)

@@ -61,14 +61,14 @@ fun TablesScreen(store: AppStore) {
         }
         SectionCard("Talla") {
             ChipRow {
-                for (s in t.sizes) Chip(s, s == store.size) { store.setSize(s) }
+                for (s in t.sizes) Chip(s, s == store.size) { store.updateSize(s) }
             }
             ChipRow {
                 GhostButton("+ Talla (copia de " + store.size + ")", { dialog = "newsize" })
                 SpacerW(6)
                 GhostButton("Quitar talla " + store.size, {
                     store.updateTable(t.withoutSize(store.size))
-                    store.setSize(store.table().sizes[0])
+                    store.updateSize(store.table().sizes[0])
                 })
             }
         }
@@ -125,7 +125,7 @@ fun TablesScreen(store: AppStore) {
             val label = it.trim()
             if (label.isNotEmpty()) {
                 store.updateTable(t.withNewSize(label, store.size))
-                store.setSize(label)
+                store.updateSize(label)
             }
             dialog = ""
         }, { dialog = "" })
