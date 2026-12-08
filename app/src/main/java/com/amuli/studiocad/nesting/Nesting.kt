@@ -96,6 +96,21 @@ object NestRules {
         return 5
     }
 
+    /** Rótulo corto como en los cuadros: talla + letra (8D delantera, 8E espalda, 8B bolsillo, 8T tapa). */
+    fun shortName(p: PatternPiece): String {
+        val n = p.name.lowercase()
+        val code = if (n.contains("delantero")) "D"
+        else if (n.contains("espalda")) "E"
+        else if (n.contains("bolsillo") || n.contains("parche") || n.contains("canguro")) "B"
+        else if (n.startsWith("tapa ") || n.contains(" tapa") || n.startsWith("tapa")) "T"
+        else if (n.contains("manga")) "M"
+        else if (n.contains("cuello")) "C"
+        else if (n.contains("puño") || n.contains("puno")) "Pu"
+        else if (n.contains("pretina") || n.contains("cintura")) "Pr"
+        else p.name
+        return p.sizeLabel + code
+    }
+
     fun sizeRank(label: String): Int {
         val k = SizeCatalog.kids.indexOf(label)
         if (k >= 0) return k

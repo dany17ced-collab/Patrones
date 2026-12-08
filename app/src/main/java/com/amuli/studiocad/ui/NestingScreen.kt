@@ -608,7 +608,7 @@ fun NestingScreen(store: AppStore) {
                         val b = Geo.bounds(g.cut)
                         val cx = nv.ox + ((b.minX + b.maxX) / 2.0).toFloat() * sc
                         val cy = nv.oy + ((b.minY + b.maxY) / 2.0).toFloat() * sc
-                        label("T" + g.pl.piece.sizeLabel + " " + g.pl.piece.name, cx, cy, Color.Black, 20f, true)
+                        label(NestRules.shortName(g.pl.piece), cx, cy, Color.Black, 22f, true)
                     }
                     val mg = cfg.margin.toFloat() * sc
                     val sideM = if (cfg.mode == FabricMode.TUBULAR) 0f else mg
