@@ -90,6 +90,8 @@ fun NestingScreen(store: AppStore) {
     val ctx = LocalContext.current
     val nvMain = remember { NestView() }
     val nvRib = remember { NestView() }
+    var usedMain by remember { mutableStateOf<NestConfig?>(null) }
+    var usedRib by remember { mutableStateOf<NestConfig?>(null) }
     var tab by remember { mutableStateOf(0) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -99,15 +101,15 @@ fun NestingScreen(store: AppStore) {
     var paper by remember { mutableStateOf(Paper.A4) }
     var showSettings by remember { mutableStateOf(true) }
 
-    val cfgMain = NestConfig(store.fabricW, store.margin, store.gap, store.fabricMode, store.strategy, store.effort, store.oneWay)
+    val cfgMain = NestConfig(store.fabricW, store.margin, store.gap, store.fabricMode, store.strategy, store.effort, store.oneWay, store.tubeFold)
     val ribMode = if (store.ribTubular) FabricMode.TUBULAR else FabricMode.OPEN
     val cfgRib = NestConfig(store.ribW, store.margin, store.gap, ribMode, NestStrategy.AUTO, store.effort, false)
-    nvMain.cfg = cfgMain
-    nvRib.cfg = cfgRib
+    nvMain.cfg = usedMain ?: cfgMain
+    nvRib.cfg = usedRib ?: cfgRib
     val ribActive = !store.ribSame
     val curTab = if (ribActive) tab else 0
     val nv = if (curTab == 0) nvMain else nvRib
-    val cfg = if (curTab == 0) cfgMain else cfgRib
+    val cfg: NestConfig = nv.cfg
     val extra = if (curTab == 0) extraMain else extraRib
 
     val geoms = remember(nv.placements, cfg) { Nester.geoms(nv.placements, cfg) }
@@ -164,22 +166,26 @@ fun NestingScreen(store: AppStore) {
         val cr = cfgRib
         Thread {
             try {
-                val rm = Nester.nest(mainItems, cm)
-                val rr = Nester.nest(ribItems, cr)
-                nvMain.placements = rm.first
-                nvMain.unplaced = rm.second
+                val rm = Nester.nestBest(mainItems, cm, store.tryAll)
+                val rr = Nester.nestBest(ribItems, cr, false)
+                usedMain = rm.cfg
+                usedRib = rr.cfg
+                nvMain.cfg = rm.cfg
+                nvRib.cfg = rr.cfg
+                nvMain.placements = rm.placements
+                nvMain.unplaced = rm.unplaced
                 nvMain.overlaps = emptySet()
                 nvMain.selected = -1
-                nvRib.placements = rr.first
-                nvRib.unplaced = rr.second
+                nvRib.placements = rr.placements
+                nvRib.unplaced = rr.unplaced
                 nvRib.overlaps = emptySet()
                 nvRib.selected = -1
-                extraMain = Nester.extraPieces(mainItems, cm)
-                extraRib = Nester.extraPieces(ribItems, cr)
+                extraMain = Nester.extraPieces(mainItems, rm.cfg)
+                extraRib = Nester.extraPieces(ribItems, rr.cfg)
                 nvMain.fit()
                 nvRib.fit()
-                status = "Acomodo listo: " + rm.first.size + " piezas en tela principal" +
-                    (if (ribItems.isNotEmpty()) " y " + rr.first.size + " en rib." else ".")
+                status = "Acomodo listo (" + Nester.describe(rm.cfg) + "): " + rm.placements.size + " piezas en tela principal" +
+                    (if (ribItems.isNotEmpty()) " y " + rr.placements.size + " en rib." else ".")
             } catch (e: Throwable) {
                 status = "Error al acomodar: " + (e.message ?: e.toString())
             }
@@ -256,6 +262,27 @@ fun NestingScreen(store: AppStore) {
                     },
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (store.fabricMode == FabricMode.TUBULAR) {
+                    Text("Piezas con doblez (espalda, delantera)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    ChipRow {
+                        Chip("Mitad al borde del tubo (1 pieza)", store.tubeFold) {
+                            store.tubeFold = true
+                            store.save()
+                        }
+                        Chip("Enteras (salen de a 2)", !store.tubeFold) {
+                            store.tubeFold = false
+                            store.save()
+                        }
+                    }
+                    Text(
+                        if (store.tubeFold) {
+                            "Cada espalda o delantera va como mitad pegada a un borde del tubo (el doblez) y da 1 pieza entera: espalda en un borde y delantera en el otro. Las piezas sin doblez (mangas) van enteras y salen de a 2 por colocación."
+                        } else {
+                            "Espaldas y delanteras se tienden enteras en cualquier lugar y cada una sale de a 2 (para tender solo espaldas y luego delanteras usa el orden Por partes). Usa cantidades pares para no desperdiciar."
+                        },
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Text(
                     if (store.fabricMode == FabricMode.TUBULAR) "Ancho plano del tubo" else "Ancho útil de tela",
                     fontSize = 12.sp, fontWeight = FontWeight.Bold
@@ -316,6 +343,13 @@ fun NestingScreen(store: AppStore) {
                         store.save()
                     })
                     Text("  Tela con dirección (un solo sentido, sin girar 180°)", fontSize = 12.sp)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Switch(checked = store.tryAll, onCheckedChange = {
+                        store.tryAll = it
+                        store.save()
+                    })
+                    Text("  Probar también la otra forma de tender (doblada / doblez al borde) y quedarme con la que gaste menos tela", fontSize = 12.sp)
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Switch(checked = store.ribSame, onCheckedChange = {
@@ -397,6 +431,9 @@ fun NestingScreen(store: AppStore) {
                 }
             }
             val lenM = metrics.lengthMm / 1000.0
+            if (nv.placements.isNotEmpty()) {
+                Text("Forma de tender usada: " + Nester.describe(cfg), fontSize = 12.sp)
+            }
             Text(
                 "Largo de tendido: " + String.format(Locale.US, "%.2f", lenM) + " m",
                 fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary
@@ -521,8 +558,12 @@ fun NestingScreen(store: AppStore) {
                     val tl = Offset(nv.ox, nv.oy)
                     drawRect(fabricBg, topLeft = tl, size = Size((w * sc).toFloat(), (l * sc).toFloat()))
                     drawRect(inkColor.copy(alpha = 0.5f), topLeft = tl, size = Size((w * sc).toFloat(), (l * sc).toFloat()), style = Stroke(width = 2f))
-                    if (cfg.folded) {
+                    if (cfg.folded || cfg.mode == FabricMode.TUBULAR) {
                         drawLine(Color(0xFFE0B64A), tl, Offset(tl.x, tl.y + (l * sc).toFloat()), strokeWidth = 5f)
+                    }
+                    if (cfg.mode == FabricMode.TUBULAR) {
+                        val rx = tl.x + (w * sc).toFloat()
+                        drawLine(Color(0xFFE0B64A), Offset(rx, tl.y), Offset(rx, tl.y + (l * sc).toFloat()), strokeWidth = 5f)
                     }
                     var y = 0.0
                     while (y <= l) {
@@ -552,9 +593,12 @@ fun NestingScreen(store: AppStore) {
                         label("T" + g.pl.piece.sizeLabel + " " + g.pl.piece.name, cx, cy, Color.Black, 20f, true)
                     }
                     val mg = cfg.margin.toFloat() * sc
+                    val sideM = if (cfg.mode == FabricMode.TUBULAR) 0f else mg
+                    val leftM = if (cfg.folded) 0f else sideM
+                    val rightM = sideM
                     drawRect(
-                        inkColor.copy(alpha = 0.25f), topLeft = Offset(tl.x + (if (cfg.folded) 0f else mg), tl.y + mg),
-                        size = Size((w * sc).toFloat() - (if (cfg.folded) mg else 2f * mg), (l * sc).toFloat() - 2f * mg),
+                        inkColor.copy(alpha = 0.25f), topLeft = Offset(tl.x + leftM, tl.y + mg),
+                        size = Size((w * sc).toFloat() - leftM - rightM, (l * sc).toFloat() - 2f * mg),
                         style = Stroke(width = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f))
                     )
                 }

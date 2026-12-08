@@ -366,6 +366,7 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
     val gold = MaterialTheme.colorScheme.secondary
     val p = st.piece
     var showScale by remember { mutableStateOf(false) }
+    var showDims by remember { mutableStateOf(true) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Canvas(
@@ -495,6 +496,29 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
                     drawCircle(lineColor, radius = if (sel) 11f else 8f, center = o, style = Stroke(width = 2.5f))
                     label(i.toString(), o.x + 10f, o.y - 10f, txtColor, 20f, false)
                 }
+                if (showDims) {
+                    val nn = p.nodes.size
+                    for (i in 0 until nn) {
+                        val na = p.nodes[i]
+                        val nb = p.nodes[(i + 1) % nn]
+                        val mid = st.toScreen(Geo.edgePoint(na, nb, 0.5))
+                        val sa = st.toScreen(na.pt())
+                        val sb = st.toScreen(nb.pt())
+                        val ddx = sb.x - sa.x
+                        val ddy = sb.y - sa.y
+                        if (ddx * ddx + ddy * ddy > 3600f) {
+                            label(fmtLen(p.edgeLen(i), cm), mid.x, mid.y - 8f, accent, 22f, true)
+                        }
+                    }
+                    val bb = p.bounds()
+                    val tlp = st.toScreenXY(bb.minX, bb.minY)
+                    val brp = st.toScreenXY(bb.maxX, bb.maxY)
+                    drawLine(gold, Offset(tlp.x, brp.y + 26f), Offset(brp.x, brp.y + 26f), strokeWidth = 2f)
+                    val wTxt = if (p.onFold) fmtLen(bb.w, cm) + " (entera " + fmtLen(bb.w * 2.0, cm) + ")" else fmtLen(bb.w, cm)
+                    label(wTxt + " " + unitName(cm), (tlp.x + brp.x) / 2f, brp.y + 52f, gold, 26f, true)
+                    drawLine(gold, Offset(brp.x + 26f, tlp.y), Offset(brp.x + 26f, brp.y), strokeWidth = 2f)
+                    label(fmtLen(bb.h, cm) + " " + unitName(cm), brp.x + 34f, (tlp.y + brp.y) / 2f, gold, 26f, false)
+                }
             }
         }
 
@@ -510,6 +534,7 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
                     st.mode = m
                     st.msg = ""
                 }
+                Chip("📐 Medidas", showDims) { showDims = !showDims }
             }
             ChipRow {
                 GhostButton("↶ Deshacer", { st.doUndo() })
@@ -577,6 +602,19 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
                 })
             }
             if (st.msg.isNotEmpty()) Text(st.msg, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+            val sn = st.selNode
+            if (sn >= 0 && sn < p.nodes.size) {
+                val cnt = p.nodes.size
+                val nd = p.nodes[sn]
+                val bb0 = p.bounds()
+                var line = "Nodo " + sn + " · x " + fmtLen(nd.x - bb0.minX, cm) + " · y " + fmtLen(nd.y - bb0.minY, cm) + " " + unitName(cm) +
+                    " · arista anterior " + fmtLen(p.edgeLen((sn + cnt - 1) % cnt), cm) + " · siguiente " + fmtLen(p.edgeLen(sn), cm)
+                if (initial.nodes.size == cnt) {
+                    val o0 = initial.nodes[sn]
+                    line += " · movido " + fmtLen(nd.x - o0.x, cm) + " , " + fmtLen(nd.y - o0.y, cm)
+                }
+                Text(line, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
             when (st.mode) {
                 EdMode.MOVE -> Text(
                     "Toca un nodo para seleccionarlo y arrástralo. Con un nodo seleccionado arrastra sus manejadores para curvar. Arrastra el fondo para mover el lienzo.",

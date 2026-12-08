@@ -26,3 +26,17 @@
 - Escalar cualquier molde propio a todas las tallas (elige qué medida manda el ancho y el largo).
 - Editor: espejo, girar 90°, ±5 %, medida exacta, poner/quitar doblez.
 - Pieza básica (rectángulo, trapecio, óvalo), duplicar molde, tabla de gradación por pieza y talla.
+
+## Segunda versión
+- Tubular: las piezas con doblez (espalda, delantera) van como MITAD pegada al borde izquierdo o derecho del tubo
+  y dan 1 pieza entera por colocación; las piezas sin doblez (mangas) van enteras y salen de a 2.
+  Opción "Enteras (salen de a 2)" para tender solo espaldas y luego delanteras con el orden Por partes.
+- Doblada al lomo: una mitad al doblez da 1 pieza entera (antes se contaba mal como 2).
+- Editor de moldes: medidas en cm sobre cada arista, ancho y alto totales, datos del nodo seleccionado
+  (posición, aristas vecinas y cuánto lo moviste). Botón "Medidas" para mostrar u ocultar.
+
+## Tercera versión: ahorro máximo de tela
+- "Máximo ahorro" es ahora la calidad por defecto: prueba varios órdenes y decenas de variaciones al azar
+  hasta ~9 s y guarda el acomodo de menor largo (siempre respetando el hilo: solo 0°/180°, 90° solo en piezas de hilo libre).
+- Opción "Probar también la otra forma de tender": abierta ↔ doblada, o en tubular doblez al borde ↔ piezas enteras.
+  Se queda con la que gasta menos tela y muestra cuál usó.

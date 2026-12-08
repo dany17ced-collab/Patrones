@@ -1,5 +1,6 @@
 package com.amuli.studiocad.nesting;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -24,7 +25,8 @@ public final class NestCore {
         public double[] x;
         public double[] y;
         public int[] rots;
-        public boolean anchorLeft;
+        /** 0 = libre, 1 = pegada al doblez izquierdo, 2 = al derecho, 3 = a cualquiera de los dos. */
+        public int anchor;
     }
 
     /** Resultado: por pieza, rotacion elegida (-1 si no cabe) y esquina superior izquierda (mm) del contorno rotado. */
@@ -32,6 +34,7 @@ public final class NestCore {
         public int[] rot;
         public double[] px;
         public double[] py;
+        public boolean[] flip;
         public int unplaced;
     }
 
@@ -44,6 +47,10 @@ public final class NestCore {
         int[] bot3;
         int maxBot3;
         int rot;
+        boolean flip;
+        double wMm;
+        int xFrom;
+        int xTo;
     }
 
     private static void rotatePoint(double x, double y, int rot, double[] out) {
@@ -149,6 +156,7 @@ public final class NestCore {
         p.bot3 = bot3;
         p.maxBot3 = maxBot3;
         p.rot = rot;
+        p.wMm = w;
         return p;
     }
 
@@ -205,11 +213,11 @@ public final class NestCore {
         if (capRows > 30000) capRows = 30000;
         int rows = (int) (total / ((double) cols * cell * cell) * 3.2) + maxExtCells * 2 + 60;
         if (rows > capRows) rows = capRows;
-        Result r = place(units, cols, rows, h, cell, leftMargin, topMargin);
+        Result r = place(units, cols, rows, h, cell, leftMargin, rightMargin, layoutW, topMargin);
         int guard = 0;
         while (r.unplaced > 0 && rows < capRows && guard < 2) {
             rows = Math.min(capRows, rows * 2);
-            r = place(units, cols, rows, h, cell, leftMargin, topMargin);
+            r = place(units, cols, rows, h, cell, leftMargin, rightMargin, layoutW, topMargin);
             guard++;
         }
         return r;
@@ -229,13 +237,20 @@ public final class NestCore {
         }
     }
 
+    private static double[] negate(double[] a) {
+        double[] r = new double[a.length];
+        for (int i = 0; i < a.length; i++) r[i] = -a[i];
+        return r;
+    }
+
     private static Result place(List<Item> units, int cols, int rows, int h, double cell,
-                                double leftMargin, double topMargin) {
+                                double leftMargin, double rightMargin, double layoutW, double topMargin) {
         int n = units.size();
         Result res = new Result();
         res.rot = new int[n];
         res.px = new double[n];
         res.py = new double[n];
+        res.flip = new boolean[n];
         boolean[][] occ = new boolean[cols][rows];
         int[][] nextOcc = new int[cols][rows + 1];
         int[][] nextFree = new int[cols][rows + 1];
@@ -248,12 +263,33 @@ public final class NestCore {
             int bestX = 0;
             int bestY = 0;
             Prof bestProf = null;
-            for (int ri = 0; ri < u.rots.length; ri++) {
-                Prof p = profile(u.x, u.y, u.rots[ri], cell, h);
+            ArrayList<Prof> cands = new ArrayList<Prof>();
+            if (u.anchor == 0) {
+                for (int ri = 0; ri < u.rots.length; ri++) {
+                    Prof pr = profile(u.x, u.y, u.rots[ri], cell, h);
+                    pr.xFrom = -h;
+                    pr.xTo = cols - pr.pw - h;
+                    cands.add(pr);
+                }
+            } else {
+                if (u.anchor == 1 || u.anchor == 3) {
+                    Prof pl = profile(u.x, u.y, 0, cell, h);
+                    pl.xFrom = -h;
+                    pl.xTo = -h;
+                    cands.add(pl);
+                }
+                if (u.anchor == 2 || u.anchor == 3) {
+                    Prof pr = profile(negate(u.x), u.y, 0, cell, h);
+                    pr.flip = true;
+                    pr.xFrom = cols - pr.pw - h;
+                    pr.xTo = pr.xFrom;
+                    cands.add(pr);
+                }
+            }
+            for (int ci = 0; ci < cands.size(); ci++) {
+                Prof p = cands.get(ci);
                 if (p.pw > cols) continue;
-                int xStart = -h;
-                int xEnd = u.anchorLeft ? -h : cols - p.pw - h;
-                for (int x = xStart; x <= xEnd; x++) {
+                for (int x = p.xFrom; x <= p.xTo; x++) {
                     int y = -h;
                     boolean found = false;
                     while (true) {
@@ -313,7 +349,8 @@ public final class NestCore {
                 rebuildColumn(occ[col], nextOcc[col], nextFree[col], rows);
             }
             res.rot[ui] = p.rot;
-            res.px[ui] = leftMargin + (bestX + h) * cell;
+            res.flip[ui] = p.flip;
+            res.px[ui] = p.flip ? layoutW - rightMargin - p.wMm : leftMargin + (bestX + h) * cell;
             res.py[ui] = topMargin + (bestY + h) * cell;
         }
         return res;

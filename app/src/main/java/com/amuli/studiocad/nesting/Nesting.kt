@@ -30,7 +30,9 @@ data class NestConfig(
     val mode: FabricMode,
     val strategy: NestStrategy = NestStrategy.AUTO,
     val effort: Int = 1,
-    val oneWay: Boolean = false
+    val oneWay: Boolean = false,
+    /** Tubular: las piezas con doblez van como mitades pegadas a los bordes del tubo (1 pieza por colocación). */
+    val tubeFold: Boolean = true
 ) {
     val folded: Boolean get() = mode == FabricMode.FOLDED
     val layers: Int get() = mode.layers
@@ -40,7 +42,15 @@ data class NestConfig(
 class CutItem(val piece: PatternPiece, val qty: Int)
 
 /** (x, y) = esquina superior izquierda del contorno de corte ya rotado, en mm de la mesa. */
-data class Placement(val uid: Int, val piece: PatternPiece, val rot: Int, val x: Double, val y: Double)
+data class Placement(
+    val uid: Int,
+    val piece: PatternPiece,
+    val rot: Int,
+    val x: Double,
+    val y: Double,
+    /** true = mitad espejada para pegarla al doblez derecho. */
+    val flip: Boolean = false
+)
 
 class PlacedGeom(
     val pl: Placement,
@@ -50,6 +60,9 @@ class PlacedGeom(
     val grainB: Pt,
     val notches: List<Pt>
 )
+
+/** Resultado de acomodar: qué configuración terminó usándose (puede cambiar si se probaron varias formas de tender). */
+class NestOutcome(val placements: List<Placement>, val unplaced: Int, val cfg: NestConfig)
 
 class NestMetrics(
     val lengthMm: Double,
@@ -94,15 +107,27 @@ object Nester {
         val ys: DoubleArray,
         val area: Double,
         val extent: Double,
-        val anchor: Boolean,
+        val anchor: Int,
         val rots: IntArray
     )
 
+    /** La pieza se corta como mitad pegada a un doblez (en vez de entera). */
+    fun halfFold(p: PatternPiece, cfg: NestConfig): Boolean {
+        if (!p.onFold) return false
+        return cfg.folded || (cfg.mode == FabricMode.TUBULAR && cfg.tubeFold)
+    }
+
+    private fun flipX(pts: List<Pt>): List<Pt> = pts.map { Pt(-it.x, it.y) }
+
     fun geom(pl: Placement, cfg: NestConfig): PlacedGeom {
         val p = pl.piece
-        val mirror = !cfg.folded
-        val cutBase = p.cutPolygon(mirror, STEPS)
-        val sewBase = p.sewPolygon(mirror, STEPS)
+        val mirror = !halfFold(p, cfg)
+        var cutBase = p.cutPolygon(mirror, STEPS)
+        var sewBase = p.sewPolygon(mirror, STEPS)
+        if (pl.flip) {
+            cutBase = flipX(cutBase)
+            sewBase = flipX(sewBase)
+        }
         val rot = pl.rot.toDouble()
         val cutR = Geo.rotate(cutBase, rot)
         val b = Geo.bounds(cutR)
@@ -110,11 +135,13 @@ object Nester {
         val dy = pl.y - b.minY
         val cut = Geo.translate(cutR, dx, dy)
         val sew = Geo.translate(Geo.rotate(sewBase, rot), dx, dy)
-        val ga = Geo.rotatePt(Pt(p.grain.x1, p.grain.y1), rot)
-        val gb = Geo.rotatePt(Pt(p.grain.x2, p.grain.y2), rot)
+        val fs = if (pl.flip) -1.0 else 1.0
+        val ga = Geo.rotatePt(Pt(p.grain.x1 * fs, p.grain.y1), rot)
+        val gb = Geo.rotatePt(Pt(p.grain.x2 * fs, p.grain.y2), rot)
         val notchPts = ArrayList<Pt>()
         for (n in p.notches) {
-            val np = Geo.rotatePt(p.notchPoint(n), rot)
+            val q = p.notchPoint(n)
+            val np = Geo.rotatePt(Pt(q.x * fs, q.y), rot)
             notchPts.add(Pt(np.x + dx, np.y + dy))
         }
         return PlacedGeom(
@@ -152,6 +179,7 @@ object Nester {
         if (cfg.layers <= 1) return 0
         var extra = 0
         for (item in items) {
+            if (halfFold(item.piece, cfg)) continue
             val cnt = (item.qty + cfg.layers - 1) / cfg.layers
             extra += cnt * cfg.layers - item.qty
         }
@@ -184,30 +212,35 @@ object Nester {
             c.x = u.xs
             c.y = u.ys
             c.rots = u.rots
-            c.anchorLeft = u.anchor
+            c.anchor = u.anchor
             cu.add(c)
         }
-        val res = NestCore.run(cu, layoutW, leftMargin, cfg.margin, cfg.margin, cfg.gap, cell)
+        val rightMargin = if (cfg.mode == FabricMode.TUBULAR) 0.0 else cfg.margin
+        val res = NestCore.run(cu, layoutW, leftMargin, rightMargin, cfg.margin, cfg.gap, cell)
         val out = ArrayList<Placement>()
         var uid = 1
         for (i in order.indices) {
             if (res.rot[i] < 0) continue
-            out.add(Placement(uid, order[i].piece, res.rot[i], res.px[i], res.py[i]))
+            out.add(Placement(uid, order[i].piece, res.rot[i], res.px[i], res.py[i], res.flip[i]))
             uid += 1
         }
         return Pair(out, res.unplaced)
     }
 
     /** Devuelve (placements, cantidad sin ubicar). */
-    fun nest(items: List<CutItem>, cfg: NestConfig): Pair<List<Placement>, Int> {
+    fun nest(items: List<CutItem>, cfg: NestConfig, budgetMs: Long = 4000L): Pair<List<Placement>, Int> {
+        val deadline = System.currentTimeMillis() + budgetMs
         val layoutW = layoutWidth(cfg)
-        val leftMargin = if (cfg.folded) 0.0 else cfg.margin
+        val tube = cfg.mode == FabricMode.TUBULAR
+        val leftMargin = if (cfg.folded || tube) 0.0 else cfg.margin
         val units = ArrayList<NestUnit>()
         for (item in items) {
             val piece = item.piece
-            val count = if (cfg.layers > 1) (item.qty + cfg.layers - 1) / cfg.layers else item.qty
+            val half = halfFold(piece, cfg)
+            // media pieza al doblez cortada en 2 capas = 1 pieza entera; pieza entera en 2 capas = 2 piezas
+            val count = if (half) item.qty else if (cfg.layers > 1) (item.qty + cfg.layers - 1) / cfg.layers else item.qty
             if (count <= 0) continue
-            val poly = piece.cutPolygon(!cfg.folded, STEPS)
+            val poly = piece.cutPolygon(!half, STEPS)
             if (poly.size < 3) continue
             val xs = DoubleArray(poly.size)
             val ys = DoubleArray(poly.size)
@@ -217,8 +250,8 @@ object Nester {
             }
             val area = Geo.area(poly)
             val b = Geo.bounds(poly)
-            val anchor = cfg.folded && piece.onFold
-            val rots: IntArray = if (anchor) {
+            val anchor = if (!half) 0 else if (cfg.folded) 1 else 3
+            val rots: IntArray = if (anchor != 0) {
                 intArrayOf(0)
             } else if (piece.rotationFree) {
                 intArrayOf(0, 90, 180, 270)
@@ -258,6 +291,71 @@ object Nester {
                 best = r
             }
         }
+        // búsqueda extra: órdenes con variaciones al azar, mientras haya tiempo
+        if (cfg.strategy == NestStrategy.AUTO && cfg.effort >= 1) {
+            val rnd = java.util.Random(20240607L)
+            val maxTries = if (cfg.effort >= 2) 80 else 8
+            var tries = 0
+            while (tries < maxTries && System.currentTimeMillis() < deadline) {
+                tries += 1
+                val useExtent = rnd.nextInt(3) == 0
+                val keys = DoubleArray(units.size)
+                for (i in units.indices) {
+                    val base = if (useExtent) units[i].extent * units[i].extent else units[i].area
+                    keys[i] = base * (0.65 + 0.7 * rnd.nextDouble())
+                }
+                val idx = units.indices.sortedByDescending { keys[it] }
+                val order = idx.map { units[it] }
+                val r = runOnce(order, cfg, layoutW, leftMargin, cell)
+                val len = metrics(geoms(r.first, cfg), cfg, 0).lengthMm
+                val score = r.second * 1.0e9 + len
+                if (score < bestScore) {
+                    bestScore = score
+                    best = r
+                }
+            }
+        }
         return best ?: Pair(emptyList(), 0)
+    }
+
+    /**
+     * Prueba varias formas de tender (abierta / doblada, o en tubular con doblez al borde / enteras)
+     * y devuelve la que menos tela gasta. El hilo se respeta siempre.
+     */
+    fun nestBest(items: List<CutItem>, cfg: NestConfig, tryAll: Boolean): NestOutcome {
+        val variants = ArrayList<NestConfig>()
+        variants.add(cfg)
+        if (tryAll) {
+            if (cfg.mode == FabricMode.OPEN) {
+                variants.add(cfg.copy(mode = FabricMode.FOLDED))
+            } else if (cfg.mode == FabricMode.FOLDED) {
+                variants.add(cfg.copy(mode = FabricMode.OPEN))
+            } else {
+                variants.add(cfg.copy(tubeFold = !cfg.tubeFold))
+            }
+        }
+        val perBudget: Long = if (cfg.effort >= 2) 9000L / variants.size else 3000L / variants.size
+        var bestOut: NestOutcome? = null
+        var bestScore = Double.MAX_VALUE
+        for (v in variants) {
+            val r = nest(items, v, perBudget)
+            val m = metrics(geoms(r.first, v), v, r.second)
+            val score = r.second * 1.0e12 + fabricAreaMm2(v, m.lengthMm)
+            if (score < bestScore) {
+                bestScore = score
+                bestOut = NestOutcome(r.first, r.second, v)
+            }
+        }
+        return bestOut ?: NestOutcome(emptyList(), 0, cfg)
+    }
+
+    fun describe(cfg: NestConfig): String {
+        return if (cfg.mode == FabricMode.TUBULAR) {
+            "Tubular · " + (if (cfg.tubeFold) "doblez al borde" else "piezas enteras")
+        } else if (cfg.mode == FabricMode.FOLDED) {
+            "Tela doblada al lomo"
+        } else {
+            "Tela abierta"
+        }
     }
 }
