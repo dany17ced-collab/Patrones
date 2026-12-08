@@ -111,7 +111,7 @@ class EditorState(initial: PatternPiece) {
     var ch = 0f
     var drag = 0
     var msg by mutableStateOf("")
-    var axisOn by mutableStateOf(false)
+    var axisOn by mutableStateOf(true)
     var axisX by mutableStateOf(Double.NaN)
     var pendNode by mutableStateOf(-1)
     val measures = mutableStateListOf<Pair<Int, Int>>()
@@ -624,6 +624,30 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
                         bp.x, bp.y + 84f, pink, 24f, true
                     )
                 }
+                if (p.name.lowercase().contains("manga") && p.nodes.size >= 5) {
+                    val kc = Color(0xFFFACC15)
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(12f, 8f), 0f)
+                    val m0 = p.nodes[0]
+                    val m1 = p.nodes[1]
+                    val m2 = p.nodes[2]
+                    val m3 = p.nodes[3]
+                    val m4 = p.nodes[4]
+                    val sA = st.toScreen(m0.pt())
+                    val sB = st.toScreen(m2.pt())
+                    drawLine(kc, sA, sB, strokeWidth = 3f, pathEffect = dash)
+                    val dAB = sqrt((m2.x - m0.x) * (m2.x - m0.x) + (m2.y - m0.y) * (m2.y - m0.y))
+                    label("Axila a axila " + fmtLen(dAB, cm), (sA.x + sB.x) / 2f, (sA.y + sB.y) / 2f + 28f, kc, 22f, true)
+                    val hm = Pt((m3.x + m4.x) / 2.0, (m3.y + m4.y) / 2.0)
+                    val sT = st.toScreen(m1.pt())
+                    val sH = st.toScreen(hm)
+                    drawLine(kc, sT, sH, strokeWidth = 3f, pathEffect = dash)
+                    val dTH = sqrt((hm.x - m1.x) * (hm.x - m1.x) + (hm.y - m1.y) * (hm.y - m1.y))
+                    label("Copa a medio puño " + fmtLen(dTH, cm), (sT.x + sH.x) / 2f + 12f, (sT.y + sH.y) / 2f, kc, 22f, false)
+                    val s3 = st.toScreen(m3.pt())
+                    val s4 = st.toScreen(m4.pt())
+                    val dPu = sqrt((m4.x - m3.x) * (m4.x - m3.x) + (m4.y - m3.y) * (m4.y - m3.y))
+                    label("Puño " + fmtLen(dPu, cm), (s3.x + s4.x) / 2f, (s3.y + s4.y) / 2f + 36f, kc, 22f, true)
+                }
                 val cyan = Color(0xFF22D3EE)
                 for (pr in st.measures) {
                     if (pr.first < p.nodes.size && pr.second < p.nodes.size) {
@@ -767,9 +791,14 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
                 val bb0 = p.bounds()
                 var line = "Nodo " + sn + " · x " + fmtLen(nd.x - bb0.minX, cm) + " · y " + fmtLen(nd.y - bb0.minY, cm) + " " + unitName(cm) +
                     " · arista anterior " + fmtLen(p.edgeLen((sn + cnt - 1) % cnt), cm) + " · siguiente " + fmtLen(p.edgeLen(sn), cm)
+                val axv = st.axisValue()
+                line += if (nd.x < axv) " · al eje: " + fmtLen(axv - nd.x, cm) + " a la izquierda" else " · al eje: " + fmtLen(nd.x - axv, cm) + " a la derecha"
                 if (initial.nodes.size == cnt) {
                     val o0 = initial.nodes[sn]
-                    line += " · movido " + fmtLen(nd.x - o0.x, cm) + " , " + fmtLen(nd.y - o0.y, cm)
+                    val mvx = nd.x - o0.x
+                    val mvy = nd.y - o0.y
+                    line += " · movido " + (if (mvx >= 0.0) fmtLen(mvx, cm) + " a la derecha" else fmtLen(-mvx, cm) + " a la izquierda") +
+                        " y " + (if (mvy >= 0.0) fmtLen(mvy, cm) + " abajo" else fmtLen(-mvy, cm) + " arriba")
                 }
                 Text(line, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }

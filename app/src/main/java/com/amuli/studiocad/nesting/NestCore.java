@@ -27,14 +27,23 @@ public final class NestCore {
         public int[] rots;
         /** 0 = libre, 1 = pegada al doblez izquierdo, 2 = al derecho, 3 = a cualquiera de los dos. */
         public int anchor;
+        /** Alternativa: este grupo de piezas reemplaza a esta pieza si deja el tendido mas corto. */
+        public Item[] group;
     }
 
-    /** Resultado: por pieza, rotacion elegida (-1 si no cabe) y esquina superior izquierda (mm) del contorno rotado. */
+    /**
+     * Resultado: una entrada por pieza realmente ubicada.
+     * src = indice de la pieza pedida, sub = -1 si es ella misma o k si es la pieza k de su grupo alternativo.
+     * (px, py) = esquina superior izquierda (mm) del contorno ya rotado.
+     */
     public static final class Result {
-        public int[] rot;
-        public double[] px;
-        public double[] py;
-        public boolean[] flip;
+        public int count;
+        public int[] src = new int[0];
+        public int[] sub = new int[0];
+        public int[] rot = new int[0];
+        public boolean[] flip = new boolean[0];
+        public double[] px = new double[0];
+        public double[] py = new double[0];
         public int unplaced;
     }
 
@@ -374,47 +383,90 @@ public final class NestCore {
         return pos.y + h + m;
     }
 
+    private static final class Entry {
+        Item item;
+        Pos pos;
+        int src;
+        int sub;
+    }
+
+    private static Entry entry(Item it, Pos pos, int src, int sub) {
+        Entry e = new Entry();
+        e.item = it;
+        e.pos = pos;
+        e.src = src;
+        e.sub = sub;
+        return e;
+    }
+
     private static Result place(List<Item> units, int cols, int rows, int h, double cell,
                                 double leftMargin, double rightMargin, double layoutW, double topMargin) {
         int n = units.size();
-        Result res = new Result();
-        res.rot = new int[n];
-        res.px = new double[n];
-        res.py = new double[n];
-        res.flip = new boolean[n];
+        int unplaced = 0;
         Grid g = newGrid(cols, rows);
-        Pos[] pos = new Pos[n];
+        ArrayList<Entry> entries = new ArrayList<Entry>();
         for (int ui = 0; ui < n; ui++) {
-            Pos b = findBest(g, units.get(ui), cell, h, Integer.MAX_VALUE);
-            if (b == null) {
-                res.unplaced++;
+            Item u = units.get(ui);
+            Pos a = findBest(g, u, cell, h, Integer.MAX_VALUE);
+            if (u.group == null || u.group.length == 0) {
+                if (a == null) {
+                    unplaced++;
+                    continue;
+                }
+                mark(g, a, h, true);
+                entries.add(entry(u, a, ui, -1));
                 continue;
             }
-            pos[ui] = b;
-            mark(g, b, h, true);
+            // alternativa: probar el grupo y quedarse con lo que deje el borde inferior mas arriba
+            ArrayList<Pos> bp = new ArrayList<Pos>();
+            boolean ok = true;
+            int bMax = 0;
+            for (int k = 0; k < u.group.length; k++) {
+                Pos q = findBest(g, u.group[k], cell, h, Integer.MAX_VALUE);
+                if (q == null) {
+                    ok = false;
+                    break;
+                }
+                bp.add(q);
+                mark(g, q, h, true);
+                if (q.bottom > bMax) bMax = q.bottom;
+            }
+            for (int k = 0; k < bp.size(); k++) mark(g, bp.get(k), h, false);
+            boolean useA = a != null && (!ok || a.bottom <= bMax);
+            if (useA) {
+                mark(g, a, h, true);
+                entries.add(entry(u, a, ui, -1));
+            } else if (ok) {
+                for (int k = 0; k < bp.size(); k++) {
+                    mark(g, bp.get(k), h, true);
+                    entries.add(entry(u.group[k], bp.get(k), ui, k));
+                }
+            } else {
+                unplaced++;
+            }
         }
         // mejora: se retiran las piezas mas bajas y se vuelven a ubicar si caben mas arriba
-        for (int pass = 0; pass < 8; pass++) {
+        int m = entries.size();
+        for (int pass = 0; pass < 8 && m > 0; pass++) {
             boolean improved = false;
-            Integer[] idx = new Integer[n];
-            for (int i = 0; i < n; i++) idx[i] = i;
-            final int[] rb = new int[n];
-            for (int i = 0; i < n; i++) rb[i] = pos[i] == null ? -1 : rawBottom(pos[i], h);
+            Integer[] idx = new Integer[m];
+            for (int i = 0; i < m; i++) idx[i] = i;
+            final int[] rb = new int[m];
+            for (int i = 0; i < m; i++) rb[i] = rawBottom(entries.get(i).pos, h);
             java.util.Arrays.sort(idx, new java.util.Comparator<Integer>() {
                 public int compare(Integer a, Integer b) {
                     return rb[b] - rb[a];
                 }
             });
             int tried = 0;
-            for (int k = 0; k < n && tried < 10; k++) {
-                int it = idx[k];
-                if (pos[it] == null) continue;
+            for (int k = 0; k < m && tried < 10; k++) {
+                Entry en = entries.get(idx[k]);
                 tried++;
-                Pos old = pos[it];
+                Pos old = en.pos;
                 mark(g, old, h, false);
-                Pos nu = findBest(g, units.get(it), cell, h, old.bottom);
+                Pos nu = findBest(g, en.item, cell, h, old.bottom);
                 if (nu != null) {
-                    pos[it] = nu;
+                    en.pos = nu;
                     mark(g, nu, h, true);
                     improved = true;
                 } else {
@@ -423,17 +475,24 @@ public final class NestCore {
             }
             if (!improved) break;
         }
-        for (int ui = 0; ui < n; ui++) {
-            if (pos[ui] == null) {
-                res.rot[ui] = -1;
-                continue;
-            }
-            Pos b = pos[ui];
-            Prof p = b.p;
-            res.rot[ui] = p.rot;
-            res.flip[ui] = p.flip;
-            res.px[ui] = p.flip ? layoutW - rightMargin - p.wMm : leftMargin + (b.x + h) * cell;
-            res.py[ui] = topMargin + (b.y + h) * cell;
+        Result res = new Result();
+        res.count = m;
+        res.unplaced = unplaced;
+        res.src = new int[m];
+        res.sub = new int[m];
+        res.rot = new int[m];
+        res.flip = new boolean[m];
+        res.px = new double[m];
+        res.py = new double[m];
+        for (int i = 0; i < m; i++) {
+            Entry en = entries.get(i);
+            Prof p = en.pos.p;
+            res.src[i] = en.src;
+            res.sub[i] = en.sub;
+            res.rot[i] = p.rot;
+            res.flip[i] = p.flip;
+            res.px[i] = p.flip ? layoutW - rightMargin - p.wMm : leftMargin + (en.pos.x + h) * cell;
+            res.py[i] = topMargin + (en.pos.y + h) * cell;
         }
         return res;
     }

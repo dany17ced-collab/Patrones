@@ -48,3 +48,10 @@
 - Acomodo: etapa de mejora que vuelve a ubicar las piezas más bajas en huecos más altos.
 - Editor: eje central con medidas izquierda/derecha por nodo y por arista, herramienta Medir (de nodo a nodo)
   y Comparar (dos aristas, ej. sisa izquierda vs derecha).
+
+## Quinta versión
+- Tubular/doblada, "Aprovechar al máximo": cuerpo único (1 cuerpo en las 2 capas = espalda + delantera) y tallas juntas (16-14) para pretinas;
+  tiras rectangulares pueden ir como mitad doblada contra un borde. Cuerpos solo enteros (polo) o también doblados al borde (casaca).
+- Núcleo de acomodo con piezas alternativas (elige por prenda entero o doblado).
+- Editor: eje central activo por defecto; manga con "Axila a axila", "Copa a medio puño" y "Puño";
+  nodo elegido: distancia al eje y cuánto se movió (izquierda/derecha, arriba/abajo).

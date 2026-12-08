@@ -403,4 +403,32 @@ object PieceOps {
         }
         return piece
     }
+
+    /**
+     * Mitad de una pieza rectangular (pretina, puño, tira) para tenderla doblada contra el borde del tubo:
+     * el doblez queda en el centro de la pieza y al abrirla sale entera. Devuelve null si no es rectangular.
+     */
+    fun halfRect(p: PatternPiece): PatternPiece? {
+        if (p.nodes.size != 4 || p.onFold) return null
+        for (i in 0 until 4) {
+            val a = p.nodes[i]
+            val c = p.nodes[(i + 1) % 4]
+            if (Geo.edgeIsCurved(a, c)) return null
+            if (Math.abs(a.x - c.x) > 0.5 && Math.abs(a.y - c.y) > 0.5) return null
+        }
+        val b = p.bounds()
+        val w = b.w
+        val h = b.h
+        if (w < 5.0 || h < 5.0) return null
+        val sa = p.seamAt(0)
+        val nodes = listOf(
+            BezierNode(0.0, 0.0), BezierNode(w / 2.0, 0.0),
+            BezierNode(w / 2.0, h), BezierNode(0.0, h)
+        )
+        val seam = listOf(sa, sa, sa, 0.0)
+        val gx = w / 4.0
+        val grain = GrainLine(gx, h * 0.2, gx, h * 0.8, true)
+        val half = PatternPiece(p.id + "|half", p.name, nodes, seam, grain)
+        return half.copy(sizeLabel = p.sizeLabel, group = p.group, onFold = true, foldEdge = 3, cutQty = 1)
+    }
 }

@@ -102,7 +102,7 @@ fun NestingScreen(store: AppStore) {
     var paper by remember { mutableStateOf(Paper.A4) }
     var showSettings by remember { mutableStateOf(true) }
 
-    val cfgMain = NestConfig(store.fabricW, store.margin, store.gap, store.fabricMode, store.strategy, store.effort, store.oneWay, store.tubeFold, store.grainMode)
+    val cfgMain = NestConfig(store.fabricW, store.margin, store.gap, store.fabricMode, store.strategy, store.effort, store.oneWay, store.tubeFold, store.grainMode, store.smart)
     val ribMode = if (store.ribTubular) FabricMode.TUBULAR else FabricMode.OPEN
     val cfgRib = NestConfig(store.ribW, store.margin, store.gap, ribMode, NestStrategy.AUTO, store.effort, false)
     nvMain.cfg = usedMain ?: cfgMain
@@ -263,23 +263,35 @@ fun NestingScreen(store: AppStore) {
                     },
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (store.fabricMode == FabricMode.TUBULAR) {
-                    Text("Piezas con doblez (espalda, delantera)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                if (store.fabricMode != FabricMode.OPEN) {
+                    Text("Aprovechar al máximo (doble capa)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Switch(checked = store.smart, onCheckedChange = {
+                            store.smart = it
+                            store.save()
+                        })
+                        Text("  Cuerpo único y tallas juntas", fontSize = 12.sp)
+                    }
+                    Text(
+                        "Cuerpo único: un cuerpo entero cortado en las 2 capas da la espalda y la delantera (la delantera se separa después del corte). Tallas juntas: las piezas de 1 por prenda (pretinas) se tienden de a dos tallas, ej. 16-14, o van dobladas contra un borde.",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text("Cuerpos al borde del tubo", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     ChipRow {
-                        Chip("Enteras (salen de a 2)", !store.tubeFold) {
+                        Chip("Solo enteros (polo)", !store.tubeFold) {
                             store.tubeFold = false
                             store.save()
                         }
-                        Chip("Mitad al borde del tubo (1 pieza)", store.tubeFold) {
+                        Chip("También doblados al borde (casaca)", store.tubeFold) {
                             store.tubeFold = true
                             store.save()
                         }
                     }
                     Text(
                         if (store.tubeFold) {
-                            "Cada espalda o delantera va como mitad pegada a un borde del tubo (el doblez) y da 1 pieza entera: espalda en un borde y delantera en el otro. Las piezas sin doblez (mangas) van enteras y salen de a 2 por colocación."
+                            "Un cuerpo puede ir como mitad pegada a un borde del tubo (se abre y sale entero); la app elige para cada prenda si conviene entero o doblado."
                         } else {
-                            "Cuerpos, mangas y todo se tienden enteros: cada pieza cortada en las 2 capas del tubo sale de a 2 (par de mangas, 2 espaldas, 2 delanteras). Para tender primero espaldas y luego delanteras usa el orden Por partes. Usa cantidades pares para no desperdiciar."
+                            "Los cuerpos van siempre enteros y abiertos. Las pretinas y tiras sí pueden ir dobladas contra un borde."
                         },
                         fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
