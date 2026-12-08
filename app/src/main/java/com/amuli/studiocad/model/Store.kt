@@ -12,6 +12,7 @@ import com.amuli.studiocad.cad.Mark
 import com.amuli.studiocad.cad.MarkKind
 import com.amuli.studiocad.cad.Notch
 import com.amuli.studiocad.nesting.FabricMode
+import com.amuli.studiocad.nesting.GrainMode
 import com.amuli.studiocad.nesting.NestStrategy
 import com.amuli.studiocad.cad.PatternPiece
 import com.amuli.studiocad.parametric.BottomConfig
@@ -269,9 +270,10 @@ class AppStore(private val ctx: Context) {
     var fabricMode by mutableStateOf(FabricMode.OPEN)
     var strategy by mutableStateOf(NestStrategy.AUTO)
     var effort by mutableStateOf(2)
-    var tryAll by mutableStateOf(true)
+    var tryAll by mutableStateOf(false)
     var oneWay by mutableStateOf(false)
-    var tubeFold by mutableStateOf(true)
+    var tubeFold by mutableStateOf(false)
+    var grainMode by mutableStateOf(GrainMode.ALONG)
     var ribSame by mutableStateOf(false)
     var ribW by mutableStateOf(400.0)
     var ribTubular by mutableStateOf(true)
@@ -436,6 +438,7 @@ class AppStore(private val ctx: Context) {
         e.putBoolean("tryAll", tryAll)
         e.putBoolean("oneWay", oneWay)
         e.putBoolean("tubeFold", tubeFold)
+        e.putString("grainMode", grainMode.name)
         e.putBoolean("ribSame", ribSame)
         e.putFloat("ribW", ribW.toFloat())
         e.putBoolean("ribTubular", ribTubular)
@@ -488,9 +491,10 @@ class AppStore(private val ctx: Context) {
             fabricMode = Codec.enumOf(prefs.getString("fabricMode", null), if (legacyFolded) FabricMode.FOLDED else FabricMode.OPEN)
             strategy = Codec.enumOf(prefs.getString("strategy", null), NestStrategy.AUTO)
             effort = prefs.getInt("effort", 2)
-            tryAll = prefs.getBoolean("tryAll", true)
+            tryAll = prefs.getBoolean("tryAll", false)
             oneWay = prefs.getBoolean("oneWay", false)
-            tubeFold = prefs.getBoolean("tubeFold", true)
+            tubeFold = prefs.getBoolean("tubeFold", false)
+            grainMode = Codec.enumOf(prefs.getString("grainMode", null), GrainMode.ALONG)
             ribSame = prefs.getBoolean("ribSame", false)
             ribW = prefs.getFloat("ribW", 400f).toDouble()
             ribTubular = prefs.getBoolean("ribTubular", true)

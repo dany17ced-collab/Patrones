@@ -243,6 +243,137 @@ public final class NestCore {
         return r;
     }
 
+    private static final class Grid {
+        int cols;
+        int rows;
+        boolean[][] occ;
+        int[][] nextOcc;
+        int[][] nextFree;
+    }
+
+    private static final class Pos {
+        Prof p;
+        int x;
+        int y;
+        int bottom;
+    }
+
+    private static Grid newGrid(int cols, int rows) {
+        Grid g = new Grid();
+        g.cols = cols;
+        g.rows = rows;
+        g.occ = new boolean[cols][rows];
+        g.nextOcc = new int[cols][rows + 1];
+        g.nextFree = new int[cols][rows + 1];
+        for (int c = 0; c < cols; c++) {
+            rebuildColumn(g.occ[c], g.nextOcc[c], g.nextFree[c], rows);
+        }
+        return g;
+    }
+
+    /** Busca la mejor posicion (menor borde inferior) que sea estrictamente menor que limit. */
+    private static Pos findBest(Grid g, Item u, double cell, int h, int limit) {
+        int cols = g.cols;
+        int rows = g.rows;
+        int bestBottom = limit;
+        Pos best = null;
+        ArrayList<Prof> cands = new ArrayList<Prof>();
+        if (u.anchor == 0) {
+            for (int ri = 0; ri < u.rots.length; ri++) {
+                Prof pr = profile(u.x, u.y, u.rots[ri], cell, h);
+                pr.xFrom = -h;
+                pr.xTo = cols - pr.pw - h;
+                cands.add(pr);
+            }
+        } else {
+            if (u.anchor == 1 || u.anchor == 3) {
+                Prof pl = profile(u.x, u.y, 0, cell, h);
+                pl.xFrom = -h;
+                pl.xTo = -h;
+                cands.add(pl);
+            }
+            if (u.anchor == 2 || u.anchor == 3) {
+                Prof pr = profile(negate(u.x), u.y, 0, cell, h);
+                pr.flip = true;
+                pr.xFrom = cols - pr.pw - h;
+                pr.xTo = pr.xFrom;
+                cands.add(pr);
+            }
+        }
+        for (int ci = 0; ci < cands.size(); ci++) {
+            Prof p = cands.get(ci);
+            if (p.pw > cols) continue;
+            for (int x = p.xFrom; x <= p.xTo; x++) {
+                int y = -h;
+                boolean found = false;
+                while (true) {
+                    if (y + p.maxBot3 >= bestBottom) break;
+                    if (y + p.maxBot3 > rows) break;
+                    boolean blocked = false;
+                    for (int c2 = 0; c2 < p.pw2; c2++) {
+                        int t3 = p.top3[c2];
+                        if (t3 == NONE) continue;
+                        int col = x + c2;
+                        if (col < 0 || col >= cols) continue;
+                        int a = y + t3;
+                        int b = y + p.bot3[c2];
+                        if (b <= 0) continue;
+                        if (a < 0) a = 0;
+                        int no = g.nextOcc[col][a];
+                        if (no < b) {
+                            int nf = g.nextFree[col][no];
+                            int ny = nf - t3;
+                            if (ny <= y) ny = y + 1;
+                            y = ny;
+                            blocked = true;
+                            break;
+                        }
+                    }
+                    if (!blocked) {
+                        found = true;
+                        break;
+                    }
+                }
+                if (found) {
+                    int bottom = y + p.maxBot3;
+                    if (bottom < bestBottom) {
+                        bestBottom = bottom;
+                        best = new Pos();
+                        best.p = p;
+                        best.x = x;
+                        best.y = y;
+                        best.bottom = bottom;
+                    }
+                }
+            }
+        }
+        return best;
+    }
+
+    private static void mark(Grid g, Pos pos, int h, boolean value) {
+        Prof p = pos.p;
+        for (int j = 0; j < p.pw; j++) {
+            if (p.top[j] == NONE) continue;
+            int col = pos.x + h + j;
+            if (col < 0 || col >= g.cols) continue;
+            int r0 = pos.y + h + p.top[j];
+            int r1 = pos.y + h + p.bot[j];
+            if (r0 < 0) r0 = 0;
+            if (r1 > g.rows) r1 = g.rows;
+            for (int r = r0; r < r1; r++) g.occ[col][r] = value;
+            rebuildColumn(g.occ[col], g.nextOcc[col], g.nextFree[col], g.rows);
+        }
+    }
+
+    private static int rawBottom(Pos pos, int h) {
+        int m = 0;
+        for (int j = 0; j < pos.p.pw; j++) {
+            if (pos.p.top[j] == NONE) continue;
+            if (pos.p.bot[j] > m) m = pos.p.bot[j];
+        }
+        return pos.y + h + m;
+    }
+
     private static Result place(List<Item> units, int cols, int rows, int h, double cell,
                                 double leftMargin, double rightMargin, double layoutW, double topMargin) {
         int n = units.size();
@@ -251,107 +382,58 @@ public final class NestCore {
         res.px = new double[n];
         res.py = new double[n];
         res.flip = new boolean[n];
-        boolean[][] occ = new boolean[cols][rows];
-        int[][] nextOcc = new int[cols][rows + 1];
-        int[][] nextFree = new int[cols][rows + 1];
-        for (int c = 0; c < cols; c++) {
-            rebuildColumn(occ[c], nextOcc[c], nextFree[c], rows);
-        }
+        Grid g = newGrid(cols, rows);
+        Pos[] pos = new Pos[n];
         for (int ui = 0; ui < n; ui++) {
-            Item u = units.get(ui);
-            int bestBottom = Integer.MAX_VALUE;
-            int bestX = 0;
-            int bestY = 0;
-            Prof bestProf = null;
-            ArrayList<Prof> cands = new ArrayList<Prof>();
-            if (u.anchor == 0) {
-                for (int ri = 0; ri < u.rots.length; ri++) {
-                    Prof pr = profile(u.x, u.y, u.rots[ri], cell, h);
-                    pr.xFrom = -h;
-                    pr.xTo = cols - pr.pw - h;
-                    cands.add(pr);
-                }
-            } else {
-                if (u.anchor == 1 || u.anchor == 3) {
-                    Prof pl = profile(u.x, u.y, 0, cell, h);
-                    pl.xFrom = -h;
-                    pl.xTo = -h;
-                    cands.add(pl);
-                }
-                if (u.anchor == 2 || u.anchor == 3) {
-                    Prof pr = profile(negate(u.x), u.y, 0, cell, h);
-                    pr.flip = true;
-                    pr.xFrom = cols - pr.pw - h;
-                    pr.xTo = pr.xFrom;
-                    cands.add(pr);
-                }
-            }
-            for (int ci = 0; ci < cands.size(); ci++) {
-                Prof p = cands.get(ci);
-                if (p.pw > cols) continue;
-                for (int x = p.xFrom; x <= p.xTo; x++) {
-                    int y = -h;
-                    boolean found = false;
-                    while (true) {
-                        if (y + p.maxBot3 >= bestBottom) break;
-                        if (y + p.maxBot3 > rows) break;
-                        boolean blocked = false;
-                        for (int c2 = 0; c2 < p.pw2; c2++) {
-                            int t3 = p.top3[c2];
-                            if (t3 == NONE) continue;
-                            int col = x + c2;
-                            if (col < 0 || col >= cols) continue;
-                            int a = y + t3;
-                            int b = y + p.bot3[c2];
-                            if (b <= 0) continue;
-                            if (a < 0) a = 0;
-                            int no = nextOcc[col][a];
-                            if (no < b) {
-                                int nf = nextFree[col][no];
-                                int ny = nf - t3;
-                                if (ny <= y) ny = y + 1;
-                                y = ny;
-                                blocked = true;
-                                break;
-                            }
-                        }
-                        if (!blocked) {
-                            found = true;
-                            break;
-                        }
-                    }
-                    if (found) {
-                        int bottom = y + p.maxBot3;
-                        if (bottom < bestBottom) {
-                            bestBottom = bottom;
-                            bestX = x;
-                            bestY = y;
-                            bestProf = p;
-                        }
-                    }
-                }
-            }
-            if (bestProf == null) {
-                res.rot[ui] = -1;
+            Pos b = findBest(g, units.get(ui), cell, h, Integer.MAX_VALUE);
+            if (b == null) {
                 res.unplaced++;
                 continue;
             }
-            Prof p = bestProf;
-            for (int j = 0; j < p.pw; j++) {
-                if (p.top[j] == NONE) continue;
-                int col = bestX + h + j;
-                if (col < 0 || col >= cols) continue;
-                int r0 = bestY + h + p.top[j];
-                int r1 = bestY + h + p.bot[j];
-                if (r0 < 0) r0 = 0;
-                if (r1 > rows) r1 = rows;
-                for (int r = r0; r < r1; r++) occ[col][r] = true;
-                rebuildColumn(occ[col], nextOcc[col], nextFree[col], rows);
+            pos[ui] = b;
+            mark(g, b, h, true);
+        }
+        // mejora: se retiran las piezas mas bajas y se vuelven a ubicar si caben mas arriba
+        for (int pass = 0; pass < 8; pass++) {
+            boolean improved = false;
+            Integer[] idx = new Integer[n];
+            for (int i = 0; i < n; i++) idx[i] = i;
+            final int[] rb = new int[n];
+            for (int i = 0; i < n; i++) rb[i] = pos[i] == null ? -1 : rawBottom(pos[i], h);
+            java.util.Arrays.sort(idx, new java.util.Comparator<Integer>() {
+                public int compare(Integer a, Integer b) {
+                    return rb[b] - rb[a];
+                }
+            });
+            int tried = 0;
+            for (int k = 0; k < n && tried < 10; k++) {
+                int it = idx[k];
+                if (pos[it] == null) continue;
+                tried++;
+                Pos old = pos[it];
+                mark(g, old, h, false);
+                Pos nu = findBest(g, units.get(it), cell, h, old.bottom);
+                if (nu != null) {
+                    pos[it] = nu;
+                    mark(g, nu, h, true);
+                    improved = true;
+                } else {
+                    mark(g, old, h, true);
+                }
             }
+            if (!improved) break;
+        }
+        for (int ui = 0; ui < n; ui++) {
+            if (pos[ui] == null) {
+                res.rot[ui] = -1;
+                continue;
+            }
+            Pos b = pos[ui];
+            Prof p = b.p;
             res.rot[ui] = p.rot;
             res.flip[ui] = p.flip;
-            res.px[ui] = p.flip ? layoutW - rightMargin - p.wMm : leftMargin + (bestX + h) * cell;
-            res.py[ui] = topMargin + (bestY + h) * cell;
+            res.px[ui] = p.flip ? layoutW - rightMargin - p.wMm : leftMargin + (b.x + h) * cell;
+            res.py[ui] = topMargin + (b.y + h) * cell;
         }
         return res;
     }

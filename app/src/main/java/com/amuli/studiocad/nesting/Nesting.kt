@@ -13,6 +13,12 @@ enum class FabricMode(val label: String, val layers: Int) {
     TUBULAR("Tubular (2 capas)", 2)
 }
 
+/** Hilo de la tela respecto al largo del tendido. */
+enum class GrainMode(val label: String) {
+    ALONG("Hilo a lo largo (piezas paradas)"),
+    ACROSS("Hilo a lo ancho (piezas echadas)")
+}
+
 enum class NestStrategy(val label: String) {
     AUTO("Automático (menor consumo)"),
     BY_PART("Por partes: espaldas, delanteras, mangas"),
@@ -32,7 +38,8 @@ data class NestConfig(
     val effort: Int = 1,
     val oneWay: Boolean = false,
     /** Tubular: las piezas con doblez van como mitades pegadas a los bordes del tubo (1 pieza por colocación). */
-    val tubeFold: Boolean = true
+    val tubeFold: Boolean = false,
+    val grain: GrainMode = GrainMode.ALONG
 ) {
     val folded: Boolean get() = mode == FabricMode.FOLDED
     val layers: Int get() = mode.layers
@@ -114,6 +121,7 @@ object Nester {
     /** La pieza se corta como mitad pegada a un doblez (en vez de entera). */
     fun halfFold(p: PatternPiece, cfg: NestConfig): Boolean {
         if (!p.onFold) return false
+        if (cfg.grain == GrainMode.ACROSS) return false
         return cfg.folded || (cfg.mode == FabricMode.TUBULAR && cfg.tubeFold)
     }
 
@@ -255,6 +263,8 @@ object Nester {
                 intArrayOf(0)
             } else if (piece.rotationFree) {
                 intArrayOf(0, 90, 180, 270)
+            } else if (cfg.grain == GrainMode.ACROSS) {
+                if (cfg.oneWay) intArrayOf(90) else intArrayOf(90, 270)
             } else if (cfg.oneWay) {
                 intArrayOf(0)
             } else {

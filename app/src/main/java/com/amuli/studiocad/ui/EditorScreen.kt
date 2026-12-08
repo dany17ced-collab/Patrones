@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -34,6 +35,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.amuli.studiocad.cad.BezierNode
 import com.amuli.studiocad.cad.Geo
 import com.amuli.studiocad.cad.GrainLine
 import com.amuli.studiocad.cad.Mark
@@ -55,7 +57,43 @@ enum class EdMode(val label: String) {
     NOTCH("Piquete"),
     MARK("Marca"),
     SEAM("Margen"),
-    GRAIN("Hilo")
+    GRAIN("Hilo"),
+    MEASURE("Medir"),
+    COMPARE("Comparar")
+}
+
+/** Si la arista cruza el eje vertical x = ax: (largo a la izquierda, largo a la derecha, punto de cruce). */
+private fun edgeSplit(a: BezierNode, b: BezierNode, ax: Double): Triple<Double, Double, Pt>? {
+    if ((a.x - ax) * (b.x - ax) >= 0.0) return null
+    val steps = 60
+    var prev = Geo.edgePoint(a, b, 0.0)
+    var left = 0.0
+    var right = 0.0
+    var cross: Pt? = null
+    for (k in 1..steps) {
+        val cur = Geo.edgePoint(a, b, k.toDouble() / steps)
+        val dx = cur.x - prev.x
+        val dy = cur.y - prev.y
+        val seg = sqrt(dx * dx + dy * dy)
+        if ((prev.x - ax) * (cur.x - ax) < 0.0) {
+            val t = (ax - prev.x) / (cur.x - prev.x)
+            cross = Pt(ax, prev.y + (cur.y - prev.y) * t)
+            if (prev.x < ax) {
+                left += seg * t
+                right += seg * (1.0 - t)
+            } else {
+                right += seg * t
+                left += seg * (1.0 - t)
+            }
+        } else if (cur.x + prev.x < 2.0 * ax) {
+            left += seg
+        } else {
+            right += seg
+        }
+        prev = cur
+    }
+    val c = cross ?: return null
+    return Triple(left, right, c)
 }
 
 class EditorState(initial: PatternPiece) {
@@ -73,6 +111,20 @@ class EditorState(initial: PatternPiece) {
     var ch = 0f
     var drag = 0
     var msg by mutableStateOf("")
+    var axisOn by mutableStateOf(false)
+    var axisX by mutableStateOf(Double.NaN)
+    var pendNode by mutableStateOf(-1)
+    val measures = mutableStateListOf<Pair<Int, Int>>()
+    val cmpEdges = mutableStateListOf<Int>()
+
+    /** Posición x del eje central: el doblez, el punto medio de la pieza o el que elija la usuaria. */
+    fun axisValue(): Double {
+        if (!axisX.isNaN()) return axisX
+        val p = piece
+        if (p.onFold && p.foldEdge >= 0 && p.foldEdge < p.nodes.size) return p.nodes[p.foldEdge].x
+        val b = p.bounds()
+        return (b.minX + b.maxX) / 2.0
+    }
 
     fun toScreen(p: Pt): Offset = Offset(ox + p.x.toFloat() * scale, oy + p.y.toFloat() * scale)
     fun toScreenXY(x: Double, y: Double): Offset = Offset(ox + x.toFloat() * scale, oy + y.toFloat() * scale)
@@ -223,6 +275,26 @@ class EditorState(initial: PatternPiece) {
                 selEdge = if (h != null) h.first else -1
             }
             EdMode.GRAIN -> {
+            }
+            EdMode.MEASURE -> {
+                val n = nearestNode(o, 38f)
+                if (n >= 0) {
+                    if (pendNode < 0) {
+                        pendNode = n
+                    } else if (pendNode == n) {
+                        pendNode = -1
+                    } else {
+                        measures.add(Pair(pendNode, n))
+                        pendNode = -1
+                    }
+                }
+            }
+            EdMode.COMPARE -> {
+                val h = nearestEdge(o, 38f)
+                if (h != null) {
+                    if (cmpEdges.size >= 2) cmpEdges.clear()
+                    if (!cmpEdges.contains(h.first)) cmpEdges.add(h.first)
+                }
             }
         }
     }
@@ -519,6 +591,73 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
                     drawLine(gold, Offset(brp.x + 26f, tlp.y), Offset(brp.x + 26f, brp.y), strokeWidth = 2f)
                     label(fmtLen(bb.h, cm) + " " + unitName(cm), brp.x + 34f, (tlp.y + brp.y) / 2f, gold, 26f, false)
                 }
+                if (st.axisOn) {
+                    val bbx = p.bounds()
+                    val ax = st.axisValue()
+                    val pink = Color(0xFFE91E63)
+                    drawLine(
+                        pink, st.toScreenXY(ax, bbx.minY - 15.0), st.toScreenXY(ax, bbx.maxY + 15.0),
+                        strokeWidth = 2.5f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), 0f)
+                    )
+                    for (i in p.nodes.indices) {
+                        val nd = p.nodes[i]
+                        val o = st.toScreen(nd.pt())
+                        val dxn = nd.x - ax
+                        if (Math.abs(dxn) > 0.5) {
+                            val txt = if (dxn < 0.0) "<" + fmtLen(-dxn, cm) else fmtLen(dxn, cm) + ">"
+                            label(txt, o.x, o.y + 28f, pink, 20f, true)
+                        }
+                    }
+                    for (i in p.nodes.indices) {
+                        val sp = edgeSplit(p.nodes[i], p.nodes[(i + 1) % p.nodes.size], ax)
+                        if (sp != null) {
+                            val c = st.toScreen(sp.third)
+                            drawCircle(pink, radius = 6f, center = c)
+                            label("I " + fmtLen(sp.first, cm) + " | D " + fmtLen(sp.second, cm), c.x, c.y - 14f, pink, 22f, true)
+                        }
+                    }
+                    val bl = ax - bbx.minX
+                    val br = bbx.maxX - ax
+                    val bp = st.toScreenXY(ax, bbx.maxY)
+                    label(
+                        "Izq " + fmtLen(bl, cm) + " | Der " + fmtLen(br, cm) + " | dif " + fmtLen(Math.abs(bl - br), cm),
+                        bp.x, bp.y + 84f, pink, 24f, true
+                    )
+                }
+                val cyan = Color(0xFF22D3EE)
+                for (pr in st.measures) {
+                    if (pr.first < p.nodes.size && pr.second < p.nodes.size) {
+                        val na = p.nodes[pr.first]
+                        val nb = p.nodes[pr.second]
+                        val sa = st.toScreen(na.pt())
+                        val sb = st.toScreen(nb.pt())
+                        drawLine(cyan, sa, sb, strokeWidth = 3f)
+                        val mdx = nb.x - na.x
+                        val mdy = nb.y - na.y
+                        val md = sqrt(mdx * mdx + mdy * mdy)
+                        label(
+                            fmtLen(md, cm) + "  (H " + fmtLen(Math.abs(mdx), cm) + " · V " + fmtLen(Math.abs(mdy), cm) + ")",
+                            (sa.x + sb.x) / 2f, (sa.y + sb.y) / 2f - 12f, cyan, 24f, true
+                        )
+                    }
+                }
+                if (st.pendNode >= 0 && st.pendNode < p.nodes.size) {
+                    drawCircle(cyan, radius = 18f, center = st.toScreen(p.nodes[st.pendNode].pt()), style = Stroke(width = 4f))
+                }
+                for (ei in st.cmpEdges) {
+                    if (ei < p.nodes.size) {
+                        val ca = p.nodes[ei]
+                        val cb = p.nodes[(ei + 1) % p.nodes.size]
+                        val cpts = ArrayList<Offset>()
+                        for (k in 0..24) cpts.add(st.toScreen(Geo.edgePoint(ca, cb, k / 24.0)))
+                        val cpath = Path()
+                        cpath.moveTo(cpts[0].x, cpts[0].y)
+                        for (i in 1 until cpts.size) cpath.lineTo(cpts[i].x, cpts[i].y)
+                        drawPath(cpath, Color(0xFF84CC16), style = Stroke(width = 7f))
+                        val cm0 = cpts[12]
+                        label(fmtLen(p.edgeLen(ei), cm), cm0.x, cm0.y - 14f, Color(0xFF84CC16), 24f, true)
+                    }
+                }
             }
         }
 
@@ -535,6 +674,7 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
                     st.msg = ""
                 }
                 Chip("📐 Medidas", showDims) { showDims = !showDims }
+                Chip("Eje central", st.axisOn) { st.axisOn = !st.axisOn }
             }
             ChipRow {
                 GhostButton("↶ Deshacer", { st.doUndo() })
@@ -601,6 +741,24 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
                     }
                 })
             }
+            if (st.axisOn) {
+                ChipRow {
+                    GhostButton("Eje en el medio", { st.axisX = Double.NaN })
+                    SpacerW(6)
+                    GhostButton("Eje en el nodo elegido", {
+                        val sn0 = st.selNode
+                        if (sn0 >= 0 && sn0 < st.piece.nodes.size) {
+                            st.axisX = st.piece.nodes[sn0].x
+                        } else {
+                            st.msg = "Primero toca un nodo en modo Mover."
+                        }
+                    })
+                }
+                Text(
+                    "El eje (línea rosa) parte la pieza: cada nodo muestra cuánto está a la izquierda (<) o derecha (>) del eje. Si una arista cruza el eje se muestra I (izquierda) y D (derecha). Sirve para ver si la manga o el cuerpo quedó chueco.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (st.msg.isNotEmpty()) Text(st.msg, fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             val sn = st.selNode
             if (sn >= 0 && sn < p.nodes.size) {
@@ -644,6 +802,44 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
                         Text("Toca una arista para ajustar su margen de costura (independiente por borde).", fontSize = 11.sp)
                     }
                     GhostButton("Margen 10 mm en todas", { st.commit(PieceOps.setAllSeams(st.piece, 10.0)) })
+                }
+                EdMode.MEASURE -> {
+                    Text(
+                        "Toca un nodo y luego otro: mide la distancia en línea recta y sus partes horizontal (H) y vertical (V). Puedes poner varias medidas.",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    ChipRow {
+                        GhostButton("Borrar medidas", {
+                            st.measures.clear()
+                            st.pendNode = -1
+                        })
+                        SpacerW(6)
+                        GhostButton("Eje en el medio de la última", {
+                            val last = st.measures.lastOrNull()
+                            if (last != null && last.first < st.piece.nodes.size && last.second < st.piece.nodes.size) {
+                                st.axisX = (st.piece.nodes[last.first].x + st.piece.nodes[last.second].x) / 2.0
+                                st.axisOn = true
+                            }
+                        })
+                    }
+                }
+                EdMode.COMPARE -> {
+                    val es = st.cmpEdges.toList()
+                    if (es.size == 2 && es[0] < p.nodes.size && es[1] < p.nodes.size) {
+                        val l1 = p.edgeLen(es[0])
+                        val l2 = p.edgeLen(es[1])
+                        Text(
+                            "Arista " + es[0] + ": " + fmtLen(l1, cm) + " · Arista " + es[1] + ": " + fmtLen(l2, cm) + " " + unitName(cm) +
+                                " · diferencia " + fmtLen(Math.abs(l1 - l2), cm),
+                            fontSize = 12.sp, fontWeight = FontWeight.Bold
+                        )
+                    } else {
+                        Text(
+                            "Toca dos aristas para compararlas (ej. la sisa izquierda con la derecha, o los dos lados del puño).",
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    GhostButton("Quitar selección", { st.cmpEdges.clear() })
                 }
                 EdMode.GRAIN -> {
                     Text("Arrastra los extremos de la línea de hilo.", fontSize = 11.sp)

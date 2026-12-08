@@ -40,3 +40,11 @@
   hasta ~9 s y guarda el acomodo de menor largo (siempre respetando el hilo: solo 0°/180°, 90° solo en piezas de hilo libre).
 - Opción "Probar también la otra forma de tender": abierta ↔ doblada, o en tubular doblez al borde ↔ piezas enteras.
   Se queda con la que gasta menos tela y muestra cuál usó.
+
+## Cuarta versión
+- Polo con tapeta: el delantero se corta ENTERO (al doblez, 1 pieza); la abertura se abre después del corte.
+- Tubular: por defecto las piezas van enteras (salen de a 2). La opción "Mitad al borde" sigue disponible.
+- Hilo de la tela: a lo largo (piezas paradas) o a lo ancho (piezas echadas, como en tus cuadros).
+- Acomodo: etapa de mejora que vuelve a ubicar las piezas más bajas en huecos más altos.
+- Editor: eje central con medidas izquierda/derecha por nodo y por arista, herramienta Medir (de nodo a nodo)
+  y Comparar (dos aristas, ej. sisa izquierda vs derecha).

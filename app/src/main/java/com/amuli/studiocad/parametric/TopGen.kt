@@ -57,6 +57,8 @@ internal object TopGen {
         }
         val backDepth = if (shirtLike) 14.0 else 22.0
         val hasOpening = cfg.placket != PlacketStyle.NONE || cfg.collar == CollarStyle.V_CROSS
+        // polo con tapeta: el delantero se corta entero (al doblez) y la abertura se abre después del corte
+        val splitFront = hasOpening && cfg.placket != PlacketStyle.POLO
         val ext: Double = when {
             cfg.collar == CollarStyle.V_CROSS -> 40.0
             cfg.placket == PlacketStyle.HIDDEN -> 45.0
@@ -72,7 +74,7 @@ internal object TopGen {
         fun body(front: Boolean): PatternPiece {
             val depth = if (front) frontDepth else backDepth
             val len = if (front) lenF else lenB
-            val x0 = if (front && hasOpening) -ext else 0.0
+            val x0 = if (front && splitFront) -ext else 0.0
             val isV = front && vNeck
             val nodes = ArrayList<BezierNode>()
             val seams = ArrayList<Double>()
@@ -122,7 +124,7 @@ internal object TopGen {
             seams.add(10.0)
             nodes.add(BezierNode(x0, len))
             seams.add(hemSeam)
-            val onFold = !(front && hasOpening)
+            val onFold = !(front && splitFront)
             seams.add(if (onFold) 0.0 else centerSeam)
             val g = GrainLine(hw * 0.5, armH, hw * 0.5, len - 30.0, true)
             val id = if (front) "front" else "back"

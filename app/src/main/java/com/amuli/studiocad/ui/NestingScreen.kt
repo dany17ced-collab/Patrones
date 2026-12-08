@@ -46,6 +46,7 @@ import com.amuli.studiocad.mannequin.label
 import com.amuli.studiocad.model.AppStore
 import com.amuli.studiocad.nesting.CutItem
 import com.amuli.studiocad.nesting.FabricMode
+import com.amuli.studiocad.nesting.GrainMode
 import com.amuli.studiocad.nesting.NestRules
 import com.amuli.studiocad.nesting.NestStrategy
 import com.amuli.studiocad.nesting.NestConfig
@@ -101,7 +102,7 @@ fun NestingScreen(store: AppStore) {
     var paper by remember { mutableStateOf(Paper.A4) }
     var showSettings by remember { mutableStateOf(true) }
 
-    val cfgMain = NestConfig(store.fabricW, store.margin, store.gap, store.fabricMode, store.strategy, store.effort, store.oneWay, store.tubeFold)
+    val cfgMain = NestConfig(store.fabricW, store.margin, store.gap, store.fabricMode, store.strategy, store.effort, store.oneWay, store.tubeFold, store.grainMode)
     val ribMode = if (store.ribTubular) FabricMode.TUBULAR else FabricMode.OPEN
     val cfgRib = NestConfig(store.ribW, store.margin, store.gap, ribMode, NestStrategy.AUTO, store.effort, false)
     nvMain.cfg = usedMain ?: cfgMain
@@ -265,12 +266,12 @@ fun NestingScreen(store: AppStore) {
                 if (store.fabricMode == FabricMode.TUBULAR) {
                     Text("Piezas con doblez (espalda, delantera)", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     ChipRow {
-                        Chip("Mitad al borde del tubo (1 pieza)", store.tubeFold) {
-                            store.tubeFold = true
-                            store.save()
-                        }
                         Chip("Enteras (salen de a 2)", !store.tubeFold) {
                             store.tubeFold = false
+                            store.save()
+                        }
+                        Chip("Mitad al borde del tubo (1 pieza)", store.tubeFold) {
+                            store.tubeFold = true
                             store.save()
                         }
                     }
@@ -278,7 +279,7 @@ fun NestingScreen(store: AppStore) {
                         if (store.tubeFold) {
                             "Cada espalda o delantera va como mitad pegada a un borde del tubo (el doblez) y da 1 pieza entera: espalda en un borde y delantera en el otro. Las piezas sin doblez (mangas) van enteras y salen de a 2 por colocación."
                         } else {
-                            "Espaldas y delanteras se tienden enteras en cualquier lugar y cada una sale de a 2 (para tender solo espaldas y luego delanteras usa el orden Por partes). Usa cantidades pares para no desperdiciar."
+                            "Cuerpos, mangas y todo se tienden enteros: cada pieza cortada en las 2 capas del tubo sale de a 2 (par de mangas, 2 espaldas, 2 delanteras). Para tender primero espaldas y luego delanteras usa el orden Por partes. Usa cantidades pares para no desperdiciar."
                         },
                         fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -313,6 +314,23 @@ fun NestingScreen(store: AppStore) {
                         store.save()
                     }, Modifier.weight(1f))
                 }
+                Text("Hilo de la tela", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                ChipRow {
+                    for (gm in GrainMode.values()) {
+                        Chip(gm.label, store.grainMode == gm) {
+                            store.grainMode = gm
+                            store.save()
+                        }
+                    }
+                }
+                Text(
+                    if (store.grainMode == GrainMode.ALONG) {
+                        "La línea de hilo de cada pieza queda en el sentido del largo del tendido (lo normal)."
+                    } else {
+                        "La línea de hilo queda cruzada al largo del tendido: las piezas se acuestan (giradas 90°), como en tus cuadros. Las piezas al doblez se tienden enteras."
+                    },
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text("Orden del tendido", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 ChipRow {
                     for (s in NestStrategy.values()) {
