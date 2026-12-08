@@ -27,7 +27,13 @@ jobs:
           gradle-version: '8.2'
 
       - name: Compilar APK Debug
-        run: gradle assembleDebug --stacktrace
+        run: |
+          for i in 1 2 3 4; do
+            gradle assembleDebug --stacktrace && exit 0
+            echo "Intento $i falló (a veces Maven responde 429). Esperando 90 s..."
+            sleep 90
+          done
+          exit 1
 
       - name: Preparar APK
         run: cp app/build/outputs/apk/debug/app-debug.apk Amuli-Studio-CAD.apk
