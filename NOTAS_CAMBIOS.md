@@ -55,3 +55,8 @@
 - Núcleo de acomodo con piezas alternativas (elige por prenda entero o doblado).
 - Editor: eje central activo por defecto; manga con "Axila a axila", "Copa a medio puño" y "Puño";
   nodo elegido: distancia al eje y cuánto se movió (izquierda/derecha, arriba/abajo).
+
+## Sexta versión
+- Editor: selector de piezas del mismo modelo (Delantero, Espalda, Manga, Cuello...) arriba; al cambiar guarda lo editado.
+- Revisión de calce en vivo: copa de la manga contra la sisa del cuerpo, y cuello contra el escote (con veredicto).
+- Moldes por defecto: bajo curvo y vuelo en el costado en el cuerpo; copa de manga asimétrica y bajo de manga curvo.

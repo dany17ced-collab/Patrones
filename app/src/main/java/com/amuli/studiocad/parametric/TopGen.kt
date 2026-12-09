@@ -17,9 +17,9 @@ import kotlin.math.sqrt
 internal object TopGen {
 
     private fun capLength(w: Double, capH: Double): Double {
-        val a = BezierNode(0.0, capH, outX = w * 0.12, outY = -capH * 0.5)
-        val b = BezierNode(w / 2.0, 0.0, inX = -w * 0.22, outX = w * 0.22)
-        val c = BezierNode(w, capH, inX = -w * 0.12, inY = -capH * 0.5)
+        val a = BezierNode(0.0, capH, outX = w * 0.10, outY = -capH * 0.34)
+        val b = BezierNode(w * 0.47, 0.0, inX = -w * 0.20, outX = w * 0.24)
+        val c = BezierNode(w, capH, inX = -w * 0.10, inY = -capH * 0.58)
         return Geo.edgeLength(a, b) + Geo.edgeLength(b, c)
     }
 
@@ -120,9 +120,17 @@ internal object TopGen {
                 }
             }
             val sideIdx = nodes.size - 1
-            nodes.add(BezierNode(hw, len))
-            seams.add(10.0)
-            nodes.add(BezierNode(x0, len))
+            if (bandH == 0.0) {
+                // costado con ligero vuelo y bajo curvo (más alto en los costados), como un polo real
+                val span = hw - x0
+                nodes.add(BezierNode(hw + 7.0, len - 12.0, outX = -span * 0.45, outY = 0.0))
+                seams.add(10.0)
+                nodes.add(BezierNode(x0, len, inX = span * 0.45, inY = 0.0))
+            } else {
+                nodes.add(BezierNode(hw, len))
+                seams.add(10.0)
+                nodes.add(BezierNode(x0, len))
+            }
             seams.add(hemSeam)
             val onFold = !(front && splitFront)
             seams.add(if (onFold) 0.0 else centerSeam)
@@ -258,11 +266,11 @@ internal object TopGen {
             val l = max(sLen, capH + 40.0)
             finalSleeveLen = l
             val nodes = listOf(
-                BezierNode(0.0, capH, outX = w * 0.12, outY = -capH * 0.5),
-                BezierNode(w / 2.0, 0.0, inX = -w * 0.22, outX = w * 0.22),
-                BezierNode(w, capH, inX = -w * 0.12, inY = -capH * 0.5),
-                BezierNode(w - t, l),
-                BezierNode(t, l)
+                BezierNode(0.0, capH, outX = w * 0.10, outY = -capH * 0.34),
+                BezierNode(w * 0.47, 0.0, inX = -w * 0.20, outX = w * 0.24),
+                BezierNode(w, capH, inX = -w * 0.10, inY = -capH * 0.58),
+                BezierNode(w - t, l, outX = -(w - 2.0 * t) * 0.3, outY = 5.0),
+                BezierNode(t, l, inX = (w - 2.0 * t) * 0.3, inY = 5.0)
             )
             pieces.add(
                 PatternPiece(

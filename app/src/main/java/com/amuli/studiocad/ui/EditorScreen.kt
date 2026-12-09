@@ -46,6 +46,7 @@ import com.amuli.studiocad.cad.PieceOps
 import com.amuli.studiocad.cad.Pt
 import com.amuli.studiocad.mannequin.label
 import com.amuli.studiocad.model.AppStore
+import com.amuli.studiocad.parametric.FitCheck
 import kotlin.math.floor
 import kotlin.math.min
 import kotlin.math.sqrt
@@ -428,7 +429,7 @@ private fun nodesPath(p: PatternPiece, st: EditorState): Path {
 }
 
 @Composable
-fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
+fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit, onSwitch: (PatternPiece) -> Unit = {}) {
     val st = remember(initial.id) { EditorState(initial) }
     val cm = store.unitCm
     val gridColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.10f)
@@ -439,8 +440,36 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
     val p = st.piece
     var showScale by remember { mutableStateOf(false) }
     var showDims by remember { mutableStateOf(true) }
+    val isCatalog = initial.id.contains("|")
+    val sizeKey = initial.id.substringBefore("|")
+    val siblings: List<PatternPiece> = remember(store.garment, store.table(), store.fabric(), store.overrides.toMap(), initial.id) {
+        if (!isCatalog) {
+            emptyList()
+        } else {
+            try {
+                store.piecesFor(sizeKey)
+            } catch (e: Throwable) {
+                emptyList()
+            }
+        }
+    }
+    val live: List<PatternPiece> = siblings.map { if (it.id == st.piece.id) st.piece else it }
+    val fits = FitCheck.check(live)
 
     Column(modifier = Modifier.fillMaxWidth()) {
+        if (siblings.isNotEmpty()) {
+            ChipRow {
+                for (sp in siblings) {
+                    Chip(sp.name, sp.id == st.piece.id) {
+                        if (sp.id != st.piece.id) {
+                            val cur = st.piece
+                            if (cur != initial) store.setOverride(cur)
+                            onSwitch(sp)
+                        }
+                    }
+                }
+            }
+        }
         Canvas(
             modifier = Modifier
                 .weight(1f)
@@ -885,6 +914,21 @@ fun EditorScreen(store: AppStore, initial: PatternPiece, onClose: () -> Unit) {
                             fontSize = 12.sp
                         )
                     }
+                }
+            }
+            if (fits.isNotEmpty()) {
+                for (f in fits) {
+                    Text(
+                        (if (f.level == 1) "✔ " else "⚠ ") + f.title,
+                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        color = if (f.level == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        f.aLabel + ": " + fmtLen(f.a, cm) + " " + unitName(cm) + " · " + f.bLabel + ": " + fmtLen(f.b, cm) + " " + unitName(cm) +
+                            " · diferencia " + (if (f.b - f.a >= 0.0) "+" else "") + fmtLen(f.b - f.a, cm),
+                        fontSize = 12.sp
+                    )
+                    Text(f.verdict, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {

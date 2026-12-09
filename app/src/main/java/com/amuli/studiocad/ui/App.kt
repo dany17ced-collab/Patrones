@@ -89,7 +89,7 @@ fun AmuliApp(store: AppStore, crash: String? = null, onCrashShown: () -> Unit = 
                         Screen.EDITOR -> {
                             val p = editing
                             if (p != null) {
-                                EditorScreen(store, p, onClose = { screen = Screen.DESIGN })
+                                EditorScreen(store, p, onClose = { screen = Screen.DESIGN }, onSwitch = { np -> editing = np })
                             } else {
                                 screen = Screen.DESIGN
                             }
