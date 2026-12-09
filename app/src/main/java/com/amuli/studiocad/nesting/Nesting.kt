@@ -158,6 +158,20 @@ object Nester {
 
     private fun flipX(pts: List<Pt>): List<Pt> = pts.map { Pt(-it.x, it.y) }
 
+    /** Identifica una pieza colocada para la guía aprendida. */
+    fun unitKey(piece: PatternPiece, half: Boolean): String = piece.id + "|" + piece.name + "|" + half
+
+    /** Orden (de arriba hacia abajo) de las piezas del tendido actual, para guardarlo como guía. */
+    fun hintFrom(gs: List<PlacedGeom>): List<String> {
+        val rows = ArrayList<Triple<String, Double, Double>>()
+        for (g in gs) {
+            val b = Geo.bounds(g.cut)
+            rows.add(Triple(unitKey(g.pl.piece, g.pl.half), b.minY, b.minX))
+        }
+        rows.sortWith(compareBy<Triple<String, Double, Double>>({ it.second }, { it.third }))
+        return rows.map { it.first }
+    }
+
     fun geom(pl: Placement, cfg: NestConfig): PlacedGeom {
         val p = pl.piece
         var cutBase = p.cutPolygon(!pl.half, STEPS)
@@ -314,7 +328,7 @@ object Nester {
     }
 
     /** Devuelve (placements, cantidad sin ubicar). */
-    fun nest(items: List<CutItem>, cfg: NestConfig, budgetMs: Long = 4000L): Pair<List<Placement>, Int> {
+    fun nest(items: List<CutItem>, cfg: NestConfig, budgetMs: Long = 4000L, hint: List<String>? = null): Pair<List<Placement>, Int> {
         val deadline = System.currentTimeMillis() + budgetMs
         val layoutW = layoutWidth(cfg)
         val tube = cfg.mode == FabricMode.TUBULAR
@@ -427,6 +441,24 @@ object Nester {
             }
         }
 
+        // guía aprendida de tus ediciones: se prueba primero ese orden
+        if (hint != null && hint.isNotEmpty()) {
+            val pool = HashMap<String, ArrayList<NestUnit>>()
+            for (u in units) {
+                val list = pool.getOrPut(unitKey(u.piece, u.half)) { ArrayList() }
+                list.add(u)
+            }
+            val ho = ArrayList<NestUnit>()
+            for (k in hint) {
+                val list = pool[k]
+                if (list != null && list.isNotEmpty()) ho.add(list.removeAt(list.size - 1))
+            }
+            val left = ArrayList<NestUnit>()
+            for (list in pool.values) left.addAll(list)
+            left.sortByDescending { it.area }
+            if (ho.isNotEmpty()) orders.add(0, ho + left)
+        }
+
         var best: Pair<List<Placement>, Int>? = null
         var bestScore = Double.MAX_VALUE
         for (order in orders) {
@@ -468,7 +500,7 @@ object Nester {
     /**
      * Prueba varias formas de tender y devuelve la que menos tela gasta. El hilo se respeta siempre.
      */
-    fun nestBest(items: List<CutItem>, cfg: NestConfig, tryAll: Boolean): NestOutcome {
+    fun nestBest(items: List<CutItem>, cfg: NestConfig, tryAll: Boolean, hint: List<String>? = null): NestOutcome {
         val variants = ArrayList<NestConfig>()
         variants.add(cfg)
         if (tryAll) {
@@ -487,7 +519,7 @@ object Nester {
         var bestOut: NestOutcome? = null
         var bestScore = Double.MAX_VALUE
         for (v in variants) {
-            val r = nest(items, v, perBudget)
+            val r = nest(items, v, perBudget, hint)
             val m = metrics(geoms(r.first, v), v, r.second)
             val score = r.second * 1.0e12 + fabricAreaMm2(v, m.lengthMm)
             if (score < bestScore) {

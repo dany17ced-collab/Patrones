@@ -25,6 +25,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.Surface
+import com.amuli.studiocad.cad.PatternPiece
+import com.amuli.studiocad.cad.PieceOps
+import com.amuli.studiocad.nesting.PlacedGeom
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -84,6 +91,272 @@ class NestView {
     fun refreshOverlaps() {
         overlaps = Nester.overlapping(Nester.geoms(placements, cfg))
     }
+
+    /** Piezas originales de las mitades creadas al doblar, para poder desdoblar. */
+    val orig = HashMap<String, PatternPiece>()
+
+    private fun margins(): DoubleArray {
+        val tube = cfg.mode == FabricMode.TUBULAR
+        val left = if (cfg.folded || tube) 0.0 else cfg.margin
+        val right = if (tube) 0.0 else cfg.margin
+        return doubleArrayOf(left, right)
+    }
+
+    /** Dobla la pieza elegida contra un borde: al hilo (doblez paralelo al hilo) o en contra del hilo. */
+    fun foldSelected(alongGrain: Boolean): String {
+        val sel = selected
+        val pl = placements.firstOrNull { it.uid == sel } ?: return "Toca una pieza primero."
+        if (cfg.mode == FabricMode.OPEN) return "En tela abierta no hay doblez: elige tela doblada o tubular."
+        if (pl.half) return "Esa pieza ya está doblada. Usa Desdoblar."
+        val m = margins()
+        val lw = Nester.layoutWidth(cfg)
+        var piece = pl.piece
+        if (piece.onFold) {
+            if (!alongGrain) return "Un cuerpo solo se dobla al hilo: su doblez es paralelo al hilo."
+        } else {
+            val h = PieceOps.halfRect(piece, alongGrain)
+                ?: return "Esta pieza no es un rectángulo: no se puede doblar. Edítala o usa una pieza recta."
+            orig[h.id] = piece
+            piece = h
+        }
+        val cb = Geo.bounds(Nester.geom(pl, cfg).cut)
+        val toRight = cfg.mode == FabricMode.TUBULAR && (cb.minX + cb.maxX) / 2.0 > lw / 2.0
+        val rot = if (alongGrain) 0 else if (toRight) 270 else 90
+        val flip = alongGrain && toRight
+        val cand0 = Placement(pl.uid, piece, rot, 0.0, pl.y, flip, true)
+        val gb = Geo.bounds(Nester.geom(cand0, cfg).cut)
+        val width = gb.maxX - gb.minX
+        val x = if (toRight) lw - m[1] - width else m[0]
+        val np = cand0.copy(x = x)
+        placements = placements.map { if (it.uid == sel) np else it }
+        refreshOverlaps()
+        return "Doblada contra el borde " + (if (toRight) "derecho" else "izquierdo") +
+            (if (alongGrain) " (al hilo)" else " (en contra del hilo)") + ". Doblada sale 1 pieza entera; entera en 2 capas salen 2."
+    }
+
+    /** Vuelve la pieza doblada a pieza entera (en doble capa salen 2). */
+    fun unfoldSelected(): String {
+        val sel = selected
+        val pl = placements.firstOrNull { it.uid == sel } ?: return "Toca una pieza primero."
+        if (!pl.half) return "Esa pieza ya está entera."
+        val m = margins()
+        val lw = Nester.layoutWidth(cfg)
+        val piece = orig[pl.piece.id] ?: pl.piece
+        val cand0 = Placement(pl.uid, piece, 0, 0.0, pl.y, false, false)
+        val gb = Geo.bounds(Nester.geom(cand0, cfg).cut)
+        val width = gb.maxX - gb.minX
+        val cur = Geo.bounds(Nester.geom(pl, cfg).cut)
+        var nx = cur.minX
+        if (nx + width > lw - m[1]) nx = lw - m[1] - width
+        if (nx < m[0]) nx = m[0]
+        val np = cand0.copy(x = nx)
+        placements = placements.map { if (it.uid == sel) np else it }
+        refreshOverlaps()
+        return "Desdoblada: ahora va entera. Revisa que no se encime (rojo)."
+    }
+
+    /** Desliza la pieza elegida hasta tocar otra pieza o el borde (dx, dy = -1, 0 o 1). */
+    fun slide(dx: Int, dy: Int): String {
+        val sel = selected
+        var pl = placements.firstOrNull { it.uid == sel } ?: return "Toca una pieza primero."
+        if (pl.half && dx != 0) return "Una pieza doblada no se mueve de lado: queda en el borde."
+        val m = margins()
+        val lw = Nester.layoutWidth(cfg)
+        val others = ArrayList<List<Pt>>()
+        val otherBounds = ArrayList<DoubleArray>()
+        for (o in placements) {
+            if (o.uid == sel) continue
+            val c = Nester.geom(o, cfg).cut
+            val b = Geo.bounds(c)
+            others.add(c)
+            otherBounds.add(doubleArrayOf(b.minX, b.maxX, b.minY, b.maxY))
+        }
+        var moved = 0
+        for (k in 0 until 500) {
+            val cand = pl.copy(x = pl.x + dx * 4.0, y = pl.y + dy * 4.0)
+            val cut = Nester.geom(cand, cfg).cut
+            val b = Geo.bounds(cut)
+            if (!pl.half && (b.minX < m[0] - 0.01 || b.maxX > lw - m[1] + 0.01)) break
+            if (b.minY < cfg.margin - 0.01) break
+            var hit = false
+            for (i in others.indices) {
+                val ob = otherBounds[i]
+                if (b.maxX < ob[0] || b.minX > ob[1] || b.maxY < ob[2] || b.minY > ob[3]) continue
+                if (Geo.polygonsOverlap(cut, others[i])) {
+                    hit = true
+                    break
+                }
+            }
+            if (hit) break
+            pl = cand
+            moved += 1
+        }
+        if (moved > 0) {
+            val fin = pl
+            placements = placements.map { if (it.uid == sel) fin else it }
+            refreshOverlaps()
+        }
+        return ""
+    }
+}
+
+/** Botones de edición manual del tendido (se usan en la pantalla y en pantalla completa). */
+@Composable
+private fun NestTools(nv: NestView, onNote: (String) -> Unit) {
+    ChipRow {
+        GhostButton("＋", {
+            val f = 1.25f
+            nv.ox = nv.cw / 2f - (nv.cw / 2f - nv.ox) * f
+            nv.oy = nv.ch / 2f - (nv.ch / 2f - nv.oy) * f
+            nv.scale *= f
+        })
+        SpacerW(6)
+        GhostButton("－", {
+            val f = 0.8f
+            nv.ox = nv.cw / 2f - (nv.cw / 2f - nv.ox) * f
+            nv.oy = nv.ch / 2f - (nv.ch / 2f - nv.oy) * f
+            nv.scale *= f
+        })
+        SpacerW(6)
+        GhostButton("⤢ Ajustar", { nv.fit() })
+        SpacerW(6)
+        GhostButton("⟳ Girar", {
+            val sel = nv.selected
+            nv.placements = nv.placements.map {
+                if (it.uid == sel && !it.half) {
+                    val step = if (it.piece.rotationFree) 90 else 180
+                    it.copy(rot = (it.rot + step) % 360)
+                } else it
+            }
+            nv.refreshOverlaps()
+        })
+        SpacerW(6)
+        GhostButton("📁 Doblar al hilo", { onNote(nv.foldSelected(true)) })
+        SpacerW(6)
+        GhostButton("📁 Doblar contra hilo", { onNote(nv.foldSelected(false)) })
+        SpacerW(6)
+        GhostButton("📂 Desdoblar", { onNote(nv.unfoldSelected()) })
+        SpacerW(6)
+        GhostButton("⬆ Subir", { onNote(nv.slide(0, -1)) })
+        SpacerW(6)
+        GhostButton("⬅ Izq.", { onNote(nv.slide(-1, 0)) })
+        SpacerW(6)
+        GhostButton("➡ Der.", { onNote(nv.slide(1, 0)) })
+    }
+}
+
+@Composable
+private fun NestCanvas(
+    nv: NestView,
+    cfg: NestConfig,
+    geoms: List<PlacedGeom>,
+    lengthMm: Double,
+    tabKey: Int,
+    canvasBg: Color,
+    fabricBg: Color,
+    inkColor: Color,
+    modifier: Modifier,
+    onSize: (Float, Float) -> Unit
+) {
+    Canvas(
+        modifier = modifier
+            .clipToBounds()
+            .onSizeChanged { sz -> onSize(sz.width.toFloat(), sz.height.toFloat()) }
+            .pointerInput(tabKey) {
+                detectDragGestures(
+                    onDragStart = { off ->
+                        nv.dragMode = 0
+                        if (nv.scale > 0f) {
+                            val w = Pt(((off.x - nv.ox) / nv.scale).toDouble(), ((off.y - nv.oy) / nv.scale).toDouble())
+                            val gs = Nester.geoms(nv.placements, nv.cfg)
+                            var hit = -1
+                            for (i in gs.indices.reversed()) {
+                                if (Geo.pointInPolygon(w, gs[i].cut)) {
+                                    hit = gs[i].pl.uid
+                                    break
+                                }
+                            }
+                            nv.selected = hit
+                            nv.dragMode = if (hit >= 0) 1 else 2
+                        }
+                    },
+                    onDrag = { change, amt ->
+                        change.consume()
+                        if (nv.scale > 0f) {
+                            if (nv.dragMode == 1) {
+                                val dx = (amt.x / nv.scale).toDouble()
+                                val dy = (amt.y / nv.scale).toDouble()
+                                val sel = nv.selected
+                                nv.placements = nv.placements.map {
+                                    if (it.uid == sel) it.copy(x = it.x + dx, y = it.y + dy) else it
+                                }
+                            } else {
+                                nv.ox += amt.x
+                                nv.oy += amt.y
+                            }
+                        }
+                    },
+                    onDragEnd = {
+                        if (nv.dragMode == 1) nv.refreshOverlaps()
+                        nv.dragMode = 0
+                    },
+                    onDragCancel = { nv.dragMode = 0 }
+                )
+            }
+    ) {
+        drawRect(canvasBg)
+        val sc = nv.scale
+        if (sc > 0f) {
+            val w = Nester.layoutWidth(cfg)
+            val l = if (lengthMm < 500.0) 500.0 else lengthMm
+            val tl = Offset(nv.ox, nv.oy)
+            drawRect(fabricBg, topLeft = tl, size = Size((w * sc).toFloat(), (l * sc).toFloat()))
+            drawRect(inkColor.copy(alpha = 0.5f), topLeft = tl, size = Size((w * sc).toFloat(), (l * sc).toFloat()), style = Stroke(width = 2f))
+            if (cfg.folded || cfg.mode == FabricMode.TUBULAR) {
+                drawLine(Color(0xFFE0B64A), tl, Offset(tl.x, tl.y + (l * sc).toFloat()), strokeWidth = 5f)
+            }
+            if (cfg.mode == FabricMode.TUBULAR) {
+                val rx = tl.x + (w * sc).toFloat()
+                drawLine(Color(0xFFE0B64A), Offset(rx, tl.y), Offset(rx, tl.y + (l * sc).toFloat()), strokeWidth = 5f)
+            }
+            var y = 0.0
+            while (y <= l) {
+                val yy = nv.oy + (y * sc).toFloat()
+                drawLine(inkColor.copy(alpha = 0.4f), Offset(nv.ox, yy), Offset(nv.ox + 14f, yy), strokeWidth = 2f)
+                label(String.format(Locale.US, "%.1f m", y / 1000.0), nv.ox + 18f, yy + 10f, inkColor.copy(alpha = 0.6f), 22f, false)
+                y += 500.0
+            }
+            for (g in geoms) {
+                val path = Path()
+                for (i in g.cut.indices) {
+                    val o = Offset(nv.ox + g.cut[i].x.toFloat() * sc, nv.oy + g.cut[i].y.toFloat() * sc)
+                    if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
+                }
+                path.close()
+                val bad = nv.overlaps.contains(g.pl.uid)
+                val col = if (bad) Color(0xFFE53935) else Color(SizePalette.argb(g.pl.piece.sizeLabel).toLong() and 0xFFFFFFFFL)
+                drawPath(path, col.copy(alpha = 0.55f))
+                val sel = g.pl.uid == nv.selected
+                drawPath(path, if (sel) Color.White else inkColor.copy(alpha = 0.8f), style = Stroke(width = if (sel) 4f else 1.5f))
+                val ga = Offset(nv.ox + g.grainA.x.toFloat() * sc, nv.oy + g.grainA.y.toFloat() * sc)
+                val gb = Offset(nv.ox + g.grainB.x.toFloat() * sc, nv.oy + g.grainB.y.toFloat() * sc)
+                drawLine(Color(0xFF1E3A8A), ga, gb, strokeWidth = 2f)
+                val b = Geo.bounds(g.cut)
+                val cx = nv.ox + ((b.minX + b.maxX) / 2.0).toFloat() * sc
+                val cy = nv.oy + ((b.minY + b.maxY) / 2.0).toFloat() * sc
+                label(NestRules.shortName(g.pl.piece), cx, cy, Color.Black, 22f, true)
+            }
+            val mg = cfg.margin.toFloat() * sc
+            val sideM = if (cfg.mode == FabricMode.TUBULAR) 0f else mg
+            val leftM = if (cfg.folded) 0f else sideM
+            val rightM = sideM
+            drawRect(
+                inkColor.copy(alpha = 0.25f), topLeft = Offset(tl.x + leftM, tl.y + mg),
+                size = Size((w * sc).toFloat() - leftM - rightM, (l * sc).toFloat() - 2f * mg),
+                style = Stroke(width = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f))
+            )
+        }
+    }
 }
 
 @Composable
@@ -101,6 +374,9 @@ fun NestingScreen(store: AppStore) {
     var exported by remember { mutableStateOf<File?>(null) }
     var paper by remember { mutableStateOf(Paper.A4) }
     var showSettings by remember { mutableStateOf(true) }
+    var full by remember { mutableStateOf(false) }
+    var mainW by remember { mutableStateOf(0f) }
+    var mainH by remember { mutableStateOf(0f) }
 
     val cfgMain = NestConfig(store.fabricW, store.margin, store.gap, store.fabricMode, store.strategy, store.effort, store.oneWay, store.tubeFold, store.grainMode, store.smart)
     val ribMode = if (store.ribTubular) FabricMode.TUBULAR else FabricMode.OPEN
@@ -112,6 +388,7 @@ fun NestingScreen(store: AppStore) {
     val nv = if (curTab == 0) nvMain else nvRib
     val cfg: NestConfig = nv.cfg
     val extra = if (curTab == 0) extraMain else extraRib
+    val hintKey = store.garment.id + "|" + nv.cfg.mode.name + "|" + curTab
 
     val geoms = remember(nv.placements, cfg) { Nester.geoms(nv.placements, cfg) }
     val metrics = remember(geoms, cfg, nv.unplaced) { Nester.metrics(geoms, cfg, nv.unplaced) }
@@ -167,8 +444,8 @@ fun NestingScreen(store: AppStore) {
         val cr = cfgRib
         Thread {
             try {
-                val rm = Nester.nestBest(mainItems, cm, store.tryAll)
-                val rr = Nester.nestBest(ribItems, cr, false)
+                val rm = Nester.nestBest(mainItems, cm, store.tryAll, store.hints[store.garment.id + "|" + cm.mode.name + "|0"])
+                val rr = Nester.nestBest(ribItems, cr, false, store.hints[store.garment.id + "|" + cr.mode.name + "|1"])
                 usedMain = rm.cfg
                 usedRib = rr.cfg
                 nvMain.cfg = rm.cfg
@@ -497,142 +774,41 @@ fun NestingScreen(store: AppStore) {
             if (nv.overlaps.isNotEmpty()) {
                 Text("⚠ Hay piezas encimadas (en rojo).", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
             }
-            ChipRow {
-                GhostButton("＋", {
-                    val f = 1.25f
-                    nv.ox = nv.cw / 2f - (nv.cw / 2f - nv.ox) * f
-                    nv.oy = nv.ch / 2f - (nv.ch / 2f - nv.oy) * f
-                    nv.scale *= f
-                })
+            NestTools(nv, { status = it })
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                GhostButton("⛶ Pantalla completa", { full = true })
                 SpacerW(6)
-                GhostButton("－", {
-                    val f = 0.8f
-                    nv.ox = nv.cw / 2f - (nv.cw / 2f - nv.ox) * f
-                    nv.oy = nv.ch / 2f - (nv.ch / 2f - nv.oy) * f
-                    nv.scale *= f
+                GhostButton("💾 Guardar como guía", {
+                    store.hints[hintKey] = Nester.hintFrom(geoms)
+                    store.save()
+                    status = "Guía guardada: la próxima vez que acomodes esta prenda empieza con este orden."
                 })
-                SpacerW(6)
-                GhostButton("⤢ Ajustar", { nv.fit() })
-                SpacerW(6)
-                GhostButton("⟳ Girar pieza", {
-                    val sel = nv.selected
-                    nv.placements = nv.placements.map {
-                        if (it.uid == sel) {
-                            val step = if (it.piece.rotationFree) 90 else 180
-                            it.copy(rot = (it.rot + step) % 360)
-                        } else it
-                    }
-                    nv.refreshOverlaps()
-                })
-            }
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(430.dp)
-                    .clipToBounds()
-                    .onSizeChanged { sz ->
-                        nvMain.cw = sz.width.toFloat()
-                        nvMain.ch = sz.height.toFloat()
-                        nvRib.cw = sz.width.toFloat()
-                        nvRib.ch = sz.height.toFloat()
-                        if (nvMain.scale == 0f) nvMain.fit()
-                        if (nvRib.scale == 0f) nvRib.fit()
-                    }
-                    .pointerInput(curTab) {
-                        detectDragGestures(
-                            onDragStart = { off ->
-                                nv.dragMode = 0
-                                if (nv.scale > 0f) {
-                                    val w = Pt(((off.x - nv.ox) / nv.scale).toDouble(), ((off.y - nv.oy) / nv.scale).toDouble())
-                                    val gs = Nester.geoms(nv.placements, nv.cfg)
-                                    var hit = -1
-                                    for (i in gs.indices.reversed()) {
-                                        if (Geo.pointInPolygon(w, gs[i].cut)) {
-                                            hit = gs[i].pl.uid
-                                            break
-                                        }
-                                    }
-                                    nv.selected = hit
-                                    nv.dragMode = if (hit >= 0) 1 else 2
-                                }
-                            },
-                            onDrag = { change, amt ->
-                                change.consume()
-                                if (nv.scale > 0f) {
-                                    if (nv.dragMode == 1) {
-                                        val dx = (amt.x / nv.scale).toDouble()
-                                        val dy = (amt.y / nv.scale).toDouble()
-                                        val sel = nv.selected
-                                        nv.placements = nv.placements.map {
-                                            if (it.uid == sel) it.copy(x = it.x + dx, y = it.y + dy) else it
-                                        }
-                                    } else {
-                                        nv.ox += amt.x
-                                        nv.oy += amt.y
-                                    }
-                                }
-                            },
-                            onDragEnd = {
-                                if (nv.dragMode == 1) nv.refreshOverlaps()
-                                nv.dragMode = 0
-                            },
-                            onDragCancel = { nv.dragMode = 0 }
-                        )
-                    }
-            ) {
-                drawRect(canvasBg)
-                val sc = nv.scale
-                if (sc > 0f) {
-                    val w = Nester.layoutWidth(cfg)
-                    val l = if (metrics.lengthMm < 500.0) 500.0 else metrics.lengthMm
-                    val tl = Offset(nv.ox, nv.oy)
-                    drawRect(fabricBg, topLeft = tl, size = Size((w * sc).toFloat(), (l * sc).toFloat()))
-                    drawRect(inkColor.copy(alpha = 0.5f), topLeft = tl, size = Size((w * sc).toFloat(), (l * sc).toFloat()), style = Stroke(width = 2f))
-                    if (cfg.folded || cfg.mode == FabricMode.TUBULAR) {
-                        drawLine(Color(0xFFE0B64A), tl, Offset(tl.x, tl.y + (l * sc).toFloat()), strokeWidth = 5f)
-                    }
-                    if (cfg.mode == FabricMode.TUBULAR) {
-                        val rx = tl.x + (w * sc).toFloat()
-                        drawLine(Color(0xFFE0B64A), Offset(rx, tl.y), Offset(rx, tl.y + (l * sc).toFloat()), strokeWidth = 5f)
-                    }
-                    var y = 0.0
-                    while (y <= l) {
-                        val yy = nv.oy + (y * sc).toFloat()
-                        drawLine(inkColor.copy(alpha = 0.4f), Offset(nv.ox, yy), Offset(nv.ox + 14f, yy), strokeWidth = 2f)
-                        label(String.format(Locale.US, "%.1f m", y / 1000.0), nv.ox + 18f, yy + 10f, inkColor.copy(alpha = 0.6f), 22f, false)
-                        y += 500.0
-                    }
-                    for (g in geoms) {
-                        val path = Path()
-                        for (i in g.cut.indices) {
-                            val o = Offset(nv.ox + g.cut[i].x.toFloat() * sc, nv.oy + g.cut[i].y.toFloat() * sc)
-                            if (i == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
-                        }
-                        path.close()
-                        val bad = nv.overlaps.contains(g.pl.uid)
-                        val col = if (bad) Color(0xFFE53935) else Color(SizePalette.argb(g.pl.piece.sizeLabel).toLong() and 0xFFFFFFFFL)
-                        drawPath(path, col.copy(alpha = 0.55f))
-                        val sel = g.pl.uid == nv.selected
-                        drawPath(path, if (sel) Color.White else inkColor.copy(alpha = 0.8f), style = Stroke(width = if (sel) 4f else 1.5f))
-                        val ga = Offset(nv.ox + g.grainA.x.toFloat() * sc, nv.oy + g.grainA.y.toFloat() * sc)
-                        val gb = Offset(nv.ox + g.grainB.x.toFloat() * sc, nv.oy + g.grainB.y.toFloat() * sc)
-                        drawLine(Color(0xFF1E3A8A), ga, gb, strokeWidth = 2f)
-                        val b = Geo.bounds(g.cut)
-                        val cx = nv.ox + ((b.minX + b.maxX) / 2.0).toFloat() * sc
-                        val cy = nv.oy + ((b.minY + b.maxY) / 2.0).toFloat() * sc
-                        label(NestRules.shortName(g.pl.piece), cx, cy, Color.Black, 22f, true)
-                    }
-                    val mg = cfg.margin.toFloat() * sc
-                    val sideM = if (cfg.mode == FabricMode.TUBULAR) 0f else mg
-                    val leftM = if (cfg.folded) 0f else sideM
-                    val rightM = sideM
-                    drawRect(
-                        inkColor.copy(alpha = 0.25f), topLeft = Offset(tl.x + leftM, tl.y + mg),
-                        size = Size((w * sc).toFloat() - leftM - rightM, (l * sc).toFloat() - 2f * mg),
-                        style = Stroke(width = 1f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f))
-                    )
+                if (store.hints.containsKey(hintKey)) {
+                    SpacerW(6)
+                    GhostButton("Olvidar guía", {
+                        store.hints.remove(hintKey)
+                        store.save()
+                        status = "Guía olvidada."
+                    })
                 }
             }
+            if (store.hints.containsKey(hintKey)) {
+                Text("Guía guardada ✓ (se usa como orden de partida al acomodar)", fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
+            }
+            NestCanvas(
+                nv, cfg, geoms, metrics.lengthMm, curTab, canvasBg, fabricBg, inkColor,
+                Modifier.fillMaxWidth().height(430.dp)
+            ) { w, h ->
+                mainW = w
+                mainH = h
+                nvMain.cw = w
+                nvMain.ch = h
+                nvRib.cw = w
+                nvRib.ch = h
+                if (nvMain.scale == 0f) nvMain.fit()
+                if (nvRib.scale == 0f) nvRib.fit()
+            }
+            if (status.isNotEmpty()) Text(status, fontSize = 12.sp)
             Text(
                 "Arrastra una pieza para ajuste fino; arrastra el fondo para mover la vista. Colores por talla.",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -658,6 +834,59 @@ fun NestingScreen(store: AppStore) {
                 "Se exporta el tendido que estás viendo (tela principal o rib). El rollo incluye cuadro de calibración 10×10 cm y etiquetas de pieza/talla/hilo. El mosaico trae marcas de cruce, bordes de pegado y numeración de fila/columna.",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+
+    if (full) {
+        Dialog(
+            onDismissRequest = {
+                full = false
+                nvMain.cw = mainW
+                nvMain.ch = mainH
+                nvRib.cw = mainW
+                nvRib.ch = mainH
+                nvMain.fit()
+                nvRib.fit()
+            },
+            properties = DialogProperties(usePlatformDefaultWidth = false)
+        ) {
+            Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+                Column(modifier = Modifier.fillMaxSize().padding(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "Tendido · " + String.format(Locale.US, "%.2f", metrics.lengthMm / 1000.0) + " m · " +
+                                String.format(Locale.US, "%.1f", metrics.efficiency) + " %",
+                            fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f)
+                        )
+                        PrimaryButton("Cerrar", {
+                            full = false
+                            nvMain.cw = mainW
+                            nvMain.ch = mainH
+                            nvRib.cw = mainW
+                            nvRib.ch = mainH
+                            nvMain.fit()
+                            nvRib.fit()
+                        })
+                    }
+                    NestTools(nv, { status = it })
+                    if (status.isNotEmpty()) Text(status, fontSize = 11.sp)
+                    if (nv.overlaps.isNotEmpty()) {
+                        Text("⚠ Hay piezas encimadas (en rojo).", fontSize = 11.sp, color = MaterialTheme.colorScheme.error)
+                    }
+                    NestCanvas(
+                        nv, cfg, geoms, metrics.lengthMm, curTab + 10, canvasBg, fabricBg, inkColor,
+                        Modifier.weight(1f).fillMaxWidth()
+                    ) { w, h ->
+                        nv.cw = w
+                        nv.ch = h
+                        nv.fit()
+                    }
+                    Text(
+                        "Toca una pieza y usa los botones. Arrastra para ajuste fino. Doblada al borde sale 1 pieza; entera en 2 capas salen 2.",
+                        fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
 

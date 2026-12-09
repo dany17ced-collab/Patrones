@@ -60,3 +60,8 @@
 - Editor: selector de piezas del mismo modelo (Delantero, Espalda, Manga, Cuello...) arriba; al cambiar guarda lo editado.
 - Revisión de calce en vivo: copa de la manga contra la sisa del cuerpo, y cuello contra el escote (con veredicto).
 - Moldes por defecto: bajo curvo y vuelo en el costado en el cuerpo; copa de manga asimétrica y bajo de manga curvo.
+
+## Séptima versión
+- Tendido en pantalla completa (⛶) para editar a mano.
+- Botones: Doblar al hilo, Doblar contra el hilo, Desdoblar, Subir/Izq./Der. (desliza hasta tocar otra pieza).
+- "Guardar como guía": guarda el orden de tus piezas y lo usa como punto de partida en los próximos acomodos de esa prenda.

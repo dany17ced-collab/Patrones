@@ -262,6 +262,8 @@ class AppStore(private val ctx: Context) {
     var fabricId by mutableStateOf("")
     var garment by mutableStateOf(Presets.all[0])
     val customPieces = mutableStateListOf<PatternPiece>()
+    /** Orden de piezas aprendido de tus tendidos editados a mano (clave: prenda + forma de tender + tela). */
+    val hints = mutableStateMapOf<String, List<String>>()
     val overrides = mutableStateMapOf<String, PatternPiece>()
     val cutQty = mutableStateMapOf<String, Int>()
     var fabricW by mutableStateOf(1500.0)
@@ -427,6 +429,13 @@ class AppStore(private val ctx: Context) {
         val ca = JSONArray()
         for (p in customPieces) ca.put(Codec.encodePiece(p))
         e.putString("custom", ca.toString())
+        val ho = JSONObject()
+        for (en in hints.entries) {
+            val arr = JSONArray()
+            for (x in en.value) arr.put(x)
+            ho.put(en.key, arr)
+        }
+        e.putString("hints", ho.toString())
         val qo = JSONObject()
         for ((k, v) in cutQty) qo.put(k, v)
         e.putString("qty", qo.toString())
@@ -472,6 +481,18 @@ class AppStore(private val ctx: Context) {
             fabricId = prefs.getString("fabricId", "") ?: ""
             val gs = prefs.getString("garment", null)
             if (gs != null) garment = Codec.decodeGarment(JSONObject(gs))
+            val hs = prefs.getString("hints", null)
+            if (hs != null) {
+                val ho = JSONObject(hs)
+                val ks = ho.keys()
+                while (ks.hasNext()) {
+                    val k = ks.next()
+                    val arr = ho.getJSONArray(k)
+                    val l = ArrayList<String>()
+                    for (x in 0 until arr.length()) l.add(arr.getString(x))
+                    hints[k] = l
+                }
+            }
             val cs = prefs.getString("custom", null)
             if (cs != null) {
                 val a = JSONArray(cs)

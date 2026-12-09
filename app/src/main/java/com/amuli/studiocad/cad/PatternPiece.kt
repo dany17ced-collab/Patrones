@@ -408,7 +408,7 @@ object PieceOps {
      * Mitad de una pieza rectangular (pretina, puño, tira) para tenderla doblada contra el borde del tubo:
      * el doblez queda en el centro de la pieza y al abrirla sale entera. Devuelve null si no es rectangular.
      */
-    fun halfRect(p: PatternPiece): PatternPiece? {
+    fun halfRect(p: PatternPiece, along: Boolean = true): PatternPiece? {
         if (p.nodes.size != 4 || p.onFold) return null
         for (i in 0 until 4) {
             val a = p.nodes[i]
@@ -421,14 +421,23 @@ object PieceOps {
         val h = b.h
         if (w < 5.0 || h < 5.0) return null
         val sa = p.seamAt(0)
+        if (along) {
+            // doblez vertical (paralelo al hilo): se corta la mitad del ancho
+            val nodes = listOf(
+                BezierNode(0.0, 0.0), BezierNode(w / 2.0, 0.0),
+                BezierNode(w / 2.0, h), BezierNode(0.0, h)
+            )
+            val gx = w / 4.0
+            val half = PatternPiece(p.id + "|half", p.name, nodes, listOf(sa, sa, sa, 0.0), GrainLine(gx, h * 0.2, gx, h * 0.8, true))
+            return half.copy(sizeLabel = p.sizeLabel, group = p.group, onFold = true, foldEdge = 3, cutQty = 1)
+        }
+        // doblez horizontal (en contra del hilo): se corta la mitad del alto; al tenderla gira 90 grados
         val nodes = listOf(
-            BezierNode(0.0, 0.0), BezierNode(w / 2.0, 0.0),
-            BezierNode(w / 2.0, h), BezierNode(0.0, h)
+            BezierNode(0.0, 0.0), BezierNode(w, 0.0),
+            BezierNode(w, h / 2.0), BezierNode(0.0, h / 2.0)
         )
-        val seam = listOf(sa, sa, sa, 0.0)
-        val gx = w / 4.0
-        val grain = GrainLine(gx, h * 0.2, gx, h * 0.8, true)
-        val half = PatternPiece(p.id + "|half", p.name, nodes, seam, grain)
-        return half.copy(sizeLabel = p.sizeLabel, group = p.group, onFold = true, foldEdge = 3, cutQty = 1)
+        val gx = w / 2.0
+        val half = PatternPiece(p.id + "|halfx", p.name, nodes, listOf(sa, sa, 0.0, sa), GrainLine(gx, h * 0.05, gx, h * 0.45, true))
+        return half.copy(sizeLabel = p.sizeLabel, group = p.group, onFold = true, foldEdge = 2, cutQty = 1)
     }
 }
