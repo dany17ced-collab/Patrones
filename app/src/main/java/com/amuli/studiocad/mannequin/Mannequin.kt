@@ -175,35 +175,74 @@ fun DrawScope.label(text: String, x: Float, y: Float, color: Color, size: Float,
     drawContext.canvas.nativeCanvas.drawText(text, x, y, paint)
 }
 
-fun DrawScope.fillShaded(path: Path, base: Color, edge: Color) {
+fun DrawScope.fillShaded(path: Path, base: Color, edge: Color, outline: Boolean = true) {
     val b = path.getBounds()
     if (b.right - b.left < 1f) return
     drawPath(
         path,
         Brush.horizontalGradient(
-            listOf(edge, shade(base, 0.90f), lighten(base, 0.10f), base, shade(base, 0.84f), edge),
+            listOf(shade(base, 0.74f), shade(base, 0.92f), lighten(base, 0.12f), base, shade(base, 0.86f), shade(base, 0.70f)),
             b.left, b.right
         )
     )
-    drawPath(path, edge, style = Stroke(width = 1.2f))
+    if (outline) drawPath(path, edge.copy(alpha = 0.55f), style = Stroke(width = 1.1f))
+}
+
+/**
+ * Contorno simétrico a partir de curvas cúbicas del lado derecho (x, y en mm).
+ * Cada tramo: x0,y0,x1,y1,x2,y2,x3,y3. Se recorre bajando por la derecha y subiendo por la izquierda.
+ */
+private fun symPath(sc: Scene, segs: List<DoubleArray>): Path {
+    val path = Path()
+    val f = segs[0]
+    path.moveTo(sc.x(f[0]), sc.y(f[1]))
+    for (g in segs) {
+        path.cubicTo(sc.x(g[2]), sc.y(g[3]), sc.x(g[4]), sc.y(g[5]), sc.x(g[6]), sc.y(g[7]))
+    }
+    val l = segs[segs.size - 1]
+    path.lineTo(sc.x(-l[6]), sc.y(l[7]))
+    for (k in segs.indices.reversed()) {
+        val g = segs[k]
+        path.cubicTo(sc.x(-g[4]), sc.y(g[5]), sc.x(-g[2]), sc.y(g[3]), sc.x(-g[0]), sc.y(g[1]))
+    }
+    path.close()
+    return path
+}
+
+/** Solo uno de los costados (sign = 1 derecho, -1 izquierdo), sin cerrar, para dibujar el borde sin la base. */
+private fun sidePath(sc: Scene, segs: List<DoubleArray>, sign: Double): Path {
+    val path = Path()
+    val f = segs[0]
+    path.moveTo(sc.x(sign * f[0]), sc.y(f[1]))
+    for (g in segs) {
+        path.cubicTo(
+            sc.x(sign * g[2]), sc.y(g[3]), sc.x(sign * g[4]), sc.y(g[5]), sc.x(sign * g[6]), sc.y(g[7])
+        )
+    }
+    return path
 }
 
 private fun headPath(bm: BodyModel, sc: Scene, cx: Double): Path {
     val hh = bm.headH
-    val ys = doubleArrayOf(0.0, 0.10, 0.28, 0.46, 0.64, 0.82, 1.0)
-    val wf = doubleArrayOf(0.05, 0.28, 0.385, 0.40, 0.37, 0.27, 0.09)
-    val cs = ArrayList<Offset>()
-    val ws = ArrayList<Float>()
-    for (i in ys.indices) {
-        cs.add(sc.pt(cx, ys[i] * hh * 1.02))
-        ws.add(sc.len(wf[i] * hh))
+    val hw = hh * 0.36
+    val segs = listOf(
+        doubleArrayOf(cx, 0.0, cx + hw * 0.85, 0.0, cx + hw, hh * 0.20, cx + hw, hh * 0.44),
+        doubleArrayOf(cx + hw, hh * 0.44, cx + hw, hh * 0.70, cx + hw * 0.55, hh * 0.98, cx, hh)
+    )
+    if (cx != 0.0) {
+        // vista de lado: óvalo ligeramente desplazado
+        val p = Path()
+        p.addOval(
+            androidx.compose.ui.geometry.Rect(sc.x(cx - hw * 1.05), sc.y(0.0), sc.x(cx + hw * 1.05), sc.y(hh))
+        )
+        return p
     }
-    return ribbonPath(cs, ws)
+    return symPath(sc, segs)
 }
 
 /** Dibuja el maniquí 2.5D en la vista indicada; part permite mostrar solo la mitad superior o inferior. */
 fun DrawScope.drawBody(bm: BodyModel, view: BodyView, sc: Scene, dark: Boolean, part: BodyPart = BodyPart.FULL) {
-    val base = if (dark) Color(0xFFB4BCC8) else Color(0xFFE2D5C4)
+    val base = if (dark) Color(0xFFC3C9D2) else Color(0xFFDDD6CB)
     val edge = shade(base, 0.62f)
     val front = view == BodyView.FRONT || view == BodyView.BACK
     val fx = if (view == BodyView.LEFT) -1.0 else 1.0
@@ -244,8 +283,8 @@ fun DrawScope.drawBody(bm: BodyModel, view: BodyView, sc: Scene, dark: Boolean, 
                 val foot = Path()
                 foot.addOval(
                     androidx.compose.ui.geometry.Rect(
-                        sc.x(xa - bm.ankleHalf * 1.15), sc.y(bm.H * 0.962),
-                        sc.x(xa + bm.ankleHalf * 1.15), sc.y(bm.H * 0.995)
+                        sc.x(xa - bm.ankleHalf * 1.25 + side * bm.ankleHalf * 0.25), sc.y(bm.H * 0.958),
+                        sc.x(xa + bm.ankleHalf * 1.25 + side * bm.ankleHalf * 0.55), sc.y(bm.H * 0.997)
                     )
                 )
                 fillShaded(foot, base, edge)
@@ -274,28 +313,34 @@ fun DrawScope.drawBody(bm: BodyModel, view: BodyView, sc: Scene, dark: Boolean, 
                 fillShaded(ribbonPath(cs, ws), base, edge)
             }
         }
-        val raw = listOf(
-            Pair(bm.shY - 10.0, bm.neckHalf * 1.25),
-            Pair(bm.shY + bm.drop * 0.35, bm.neckHalf + (bm.shoulderHalf - bm.neckHalf) * 0.6),
-            Pair(bm.shY + bm.drop * 0.9 + 4.0, bm.shoulderHalf * 0.97),
-            Pair(bm.shY + (bm.armpitY - bm.shY) * 0.6, (bm.shoulderHalf * 0.97 + bm.chestHalf) / 2.0),
-            Pair(bm.armpitY, bm.chestHalf),
-            Pair(bm.armpitY + (bm.waistY - bm.armpitY) * 0.5, (bm.chestHalf + bm.waistHalf) / 2.0),
-            Pair(bm.waistY, bm.waistHalf),
-            Pair(bm.hipY, bm.hipHalf),
-            Pair(bm.crotchY - 10.0, bm.hipHalf * 0.93)
+        val nh = bm.neckHalf
+        val sh = bm.shoulderHalf
+        val shy = bm.shY
+        val dr = bm.drop
+        val ch = bm.chestHalf
+        val ay = bm.armpitY
+        val wh = bm.waistHalf
+        val wy = bm.waistY
+        val hh2 = bm.hipHalf
+        val hy = bm.hipY
+        val cy = bm.crotchY
+        val torsoSegs = listOf(
+            doubleArrayOf(nh, shy - 14.0, nh * 1.7, shy - 10.0, sh * 0.70, shy + dr * 0.05, sh * 0.93, shy + dr * 0.55),
+            doubleArrayOf(sh * 0.93, shy + dr * 0.55, sh * 1.04, shy + dr * 1.2, sh * 1.0, shy + dr + 30.0, ch, ay - 6.0),
+            doubleArrayOf(ch, ay - 6.0, ch * 0.99, ay + (wy - ay) * 0.35, wh * 1.02, wy - (wy - ay) * 0.25, wh, wy),
+            doubleArrayOf(wh, wy, wh, wy + (hy - wy) * 0.4, hh2, hy - (hy - wy) * 0.45, hh2, hy),
+            doubleArrayOf(hh2, hy, hh2, hy + (cy - hy) * 0.4, hh2 * 0.97, cy - 25.0, hh2 * 0.95, cy - 8.0)
         )
-        val csT = ArrayList<Offset>()
-        val wsT = ArrayList<Float>()
-        var prevY = -1.0e9
-        for (r in raw) {
-            var yy = r.first
-            if (yy <= prevY) yy = prevY + 1.0
-            prevY = yy
-            csT.add(sc.pt(0.0, yy))
-            wsT.add(sc.len(r.second))
-        }
-        fillShaded(ribbonPath(csT, wsT), base, edge)
+        val torsoFill = symPath(sc, torsoSegs)
+        fillShaded(torsoFill, base, edge, false)
+        val outlineCol = edge.copy(alpha = 0.55f)
+        drawPath(sidePath(sc, torsoSegs, 1.0), outlineCol, style = Stroke(width = 1.1f))
+        drawPath(sidePath(sc, torsoSegs, -1.0), outlineCol, style = Stroke(width = 1.1f))
+        // sombra suave bajo el pecho y clavículas
+        val chestShadow = Path()
+        chestShadow.moveTo(sc.x(-ch * 0.8), sc.y(ay + 25.0))
+        chestShadow.cubicTo(sc.x(-ch * 0.3), sc.y(ay + 45.0), sc.x(ch * 0.3), sc.y(ay + 45.0), sc.x(ch * 0.8), sc.y(ay + 25.0))
+        drawPath(chestShadow, edge.copy(alpha = 0.14f), style = Stroke(width = 3f))
         if (showHead) {
             fillShaded(neckPath, base, edge)
             fillShaded(headPath(bm, sc, headCx), base, edge)

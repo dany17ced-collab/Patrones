@@ -65,3 +65,7 @@
 - Tendido en pantalla completa (⛶) para editar a mano.
 - Botones: Doblar al hilo, Doblar contra el hilo, Desdoblar, Subir/Izq./Der. (desliza hasta tocar otra pieza).
 - "Guardar como guía": guarda el orden de tus piezas y lo usa como punto de partida en los próximos acomodos de esa prenda.
+
+## Octava versión
+- Maniquí rediseñado: cabeza ovalada, hombros con trapecio y deltoide, torso con cintura y cadera suaves,
+  pies redondeados, sombreado cilíndrico y colores mate.
