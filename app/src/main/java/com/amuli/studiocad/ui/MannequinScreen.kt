@@ -68,6 +68,7 @@ fun MannequinScreen(store: AppStore) {
     var view by remember { mutableStateOf(BodyView.FRONT) }
     var finished by remember { mutableStateOf(true) }
     var partSel by remember { mutableStateOf(0) }
+    var styleSel by remember { mutableStateOf(0) }
     val table = store.table()
     val g = store.garment
     val fabric = store.fabric()
@@ -88,6 +89,7 @@ fun MannequinScreen(store: AppStore) {
     else if (partSel == 3) BodyPart.FULL
     else if (info.isTop) BodyPart.UPPER
     else BodyPart.LOWER
+    val bust = styleSel == 0 && part == BodyPart.UPPER
     val bg = if (dark) Color(0xFF1D2329) else Color(0xFFF6EEE2)
     val floor = if (dark) Color(0xFF3A444E) else Color(0xFFD8C9B0)
 
@@ -109,6 +111,10 @@ fun MannequinScreen(store: AppStore) {
                 Chip("Solo inferior", partSel == 2) { partSel = 2 }
                 Chip("Cuerpo completo", partSel == 3) { partSel = 3 }
             }
+            ChipRow {
+                Chip("Busto de costura", styleSel == 0) { styleSel = 0 }
+                Chip("Maniquí con cuerpo", styleSel == 1) { styleSel = 1 }
+            }
             ChipRow { for (s in table.sizes) Chip(s, s == curSize) { store.updateSize(s) } }
             Canvas(
                 modifier = Modifier
@@ -121,11 +127,11 @@ fun MannequinScreen(store: AppStore) {
                     drawMolds(moldPieces, fabric, dark)
                 } else {
                     val hem = if (info.isTop) bm.shY + info.bodyLenF + info.bandH else bm.H
-                    val sc = Scene.fitPart(bm, size.width, size.height, part, hem)
+                    val sc = Scene.fitPart(bm, size.width, size.height, part, hem, bust)
                     if (part != BodyPart.UPPER) {
                         drawLine(floor, Offset(0f, sc.y(bm.H)), Offset(size.width, sc.y(bm.H)), strokeWidth = 3f)
                     }
-                    drawBody(bm, view, sc, dark, part)
+                    drawBody(bm, view, sc, dark, part, bust)
                     drawGarment(bm, view, sc, GarmentStyle(fabric, g, built, machineFor, dark))
                     label(view.label, 12f, 28f, if (dark) Color.White else Color.Black, 26f, false)
                 }

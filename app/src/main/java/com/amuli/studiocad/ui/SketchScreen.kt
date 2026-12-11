@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -139,6 +140,8 @@ fun SketchScreen(store: AppStore, onCancel: () -> Unit, onCreated: (PatternPiece
     val taps = remember { mutableStateListOf<Offset>() }
     val refPts = remember { mutableStateListOf<Offset>() }
     var contour by remember { mutableStateOf<List<Pt>>(emptyList()) }
+    var crop by remember { mutableStateOf<FloatArray?>(null) }
+    var cropMode by remember { mutableStateOf(false) }
     var threshold by remember { mutableStateOf(40) }
     var detail by remember { mutableStateOf(2.0) }
     var half by remember { mutableStateOf(0) }
@@ -179,13 +182,28 @@ fun SketchScreen(store: AppStore, onCancel: () -> Unit, onCreated: (PatternPiece
         msg = "Detectando contorno…"
         val thrIn = if (resetThr) -1 else threshold
         val epsIn = detail
+        val cr = crop
         Thread {
             try {
+                var src: Bitmap = bmp
+                var offX = 0.0
+                var offY = 0.0
+                if (cr != null) {
+                    val cx0 = Math.max(0, Math.min(cr[0], cr[2]).toInt())
+                    val cy0 = Math.max(0, Math.min(cr[1], cr[3]).toInt())
+                    val cx1 = Math.min(bmp.width, Math.max(cr[0], cr[2]).toInt())
+                    val cy1 = Math.min(bmp.height, Math.max(cr[1], cr[3]).toInt())
+                    if (cx1 - cx0 >= 32 && cy1 - cy0 >= 32) {
+                        src = Bitmap.createBitmap(bmp, cx0, cy0, cx1 - cx0, cy1 - cy0)
+                        offX = cx0.toDouble()
+                        offY = cy0.toDouble()
+                    }
+                }
                 val maxD = 640.0
-                val sc = Math.min(1.0, maxD / Math.max(bmp.width, bmp.height).toDouble())
-                val ww = Math.max(16, (bmp.width * sc).toInt())
-                val wh = Math.max(16, (bmp.height * sc).toInt())
-                val small = Bitmap.createScaledBitmap(bmp, ww, wh, true)
+                val sc = Math.min(1.0, maxD / Math.max(src.width, src.height).toDouble())
+                val ww = Math.max(16, (src.width * sc).toInt())
+                val wh = Math.max(16, (src.height * sc).toInt())
+                val small = Bitmap.createScaledBitmap(src, ww, wh, true)
                 val px = IntArray(ww * wh)
                 small.getPixels(px, 0, ww, 0, 0, ww, wh)
                 val thr = if (thrIn < 0) PhotoTrace.suggestThreshold(px, ww, wh) else thrIn
@@ -194,10 +212,10 @@ fun SketchScreen(store: AppStore, onCancel: () -> Unit, onCreated: (PatternPiece
                     msg = r.error
                     contour = emptyList()
                 } else {
-                    val kx = bmp.width.toDouble() / ww.toDouble()
-                    val ky = bmp.height.toDouble() / wh.toDouble()
+                    val kx = src.width.toDouble() / ww.toDouble()
+                    val ky = src.height.toDouble() / wh.toDouble()
                     val out = ArrayList<Pt>()
-                    for (i in r.x.indices) out.add(Pt(r.x[i] * kx, r.y[i] * ky))
+                    for (i in r.x.indices) out.add(Pt(r.x[i] * kx + offX, r.y[i] * ky + offY))
                     contour = out
                     threshold = thr
                     msg = "Contorno detectado: " + out.size + " puntos. Ajusta la sensibilidad si no coincide."
@@ -248,7 +266,7 @@ fun SketchScreen(store: AppStore, onCancel: () -> Unit, onCreated: (PatternPiece
                 .weight(1f)
                 .fillMaxWidth()
                 .clipToBounds()
-                .pointerInput(mode, bitmap) {
+                .pointerInput(mode, bitmap, cropMode) {
                     if (mode == 1) {
                         detectTapGestures { off ->
                             if (taps.size < 6) taps.add(off)
@@ -259,6 +277,30 @@ fun SketchScreen(store: AppStore, onCancel: () -> Unit, onCreated: (PatternPiece
                             onDrag = { change, _ ->
                                 change.consume()
                                 stroke.add(change.position)
+                            }
+                        )
+                    } else if (cropMode) {
+                        var start = Offset.Zero
+                        detectDragGestures(
+                            onDragStart = { off ->
+                                val bm = bitmap
+                                if (bm != null) {
+                                    val f0 = fitOf(size.width.toFloat(), size.height.toFloat(), bm.width, bm.height)
+                                    start = Offset((off.x - f0[1]) / f0[0], (off.y - f0[2]) / f0[0])
+                                    crop = floatArrayOf(start.x, start.y, start.x, start.y)
+                                    contour = emptyList()
+                                }
+                            },
+                            onDrag = { change, _ ->
+                                change.consume()
+                                val bm = bitmap
+                                if (bm != null) {
+                                    val f0 = fitOf(size.width.toFloat(), size.height.toFloat(), bm.width, bm.height)
+                                    crop = floatArrayOf(
+                                        start.x, start.y,
+                                        (change.position.x - f0[1]) / f0[0], (change.position.y - f0[2]) / f0[0]
+                                    )
+                                }
                             }
                         )
                     } else {
@@ -284,6 +326,17 @@ fun SketchScreen(store: AppStore, onCancel: () -> Unit, onCreated: (PatternPiece
                 label("Importa una foto de la prenda o del molde", size.width / 2f, size.height / 2f, inkColor.copy(alpha = 0.5f), 30f, true)
             }
             if (mode == 0 && img != null) {
+                val crr = crop
+                if (crr != null) {
+                    val rx0 = f[1] + Math.min(crr[0], crr[2]) * f[0]
+                    val ry0 = f[2] + Math.min(crr[1], crr[3]) * f[0]
+                    val rx1 = f[1] + Math.max(crr[0], crr[2]) * f[0]
+                    val ry1 = f[2] + Math.max(crr[1], crr[3]) * f[0]
+                    drawRect(
+                        Color(0xFFFACC15), topLeft = Offset(rx0, ry0), size = Size(rx1 - rx0, ry1 - ry0),
+                        style = Stroke(width = 4f)
+                    )
+                }
                 val c = contour
                 if (c.size > 2) {
                     val path = Path()
@@ -347,8 +400,26 @@ fun SketchScreen(store: AppStore, onCancel: () -> Unit, onCreated: (PatternPiece
                 ChipRow {
                     GhostButton("📷 Importar foto", { picker.launch("image/*") })
                     SpacerW(8)
-                    PrimaryButton(if (busy) "Detectando…" else "🔍 Detectar contorno", { runTrace(true) })
+                    PrimaryButton(if (busy) "Detectando…" else "🔍 Detectar contorno", {
+                        cropMode = false
+                        runTrace(true)
+                    })
                 }
+                ChipRow {
+                    GhostButton(if (cropMode) "✔ Listo (recorte marcado)" else "✂ Recortar: arrastra un cuadro sobre la prenda", {
+                        cropMode = !cropMode
+                        if (cropMode) msg = "Arrastra el dedo sobre la foto para encerrar solo la prenda."
+                    })
+                    SpacerW(8)
+                    GhostButton("Quitar recorte", {
+                        crop = null
+                        cropMode = false
+                    })
+                }
+                Text(
+                    "Consejo: si la foto es una captura de pantalla (con barras negras, letras o botones) o tiene mucho fondo, recorta solo la prenda antes de detectar. Funciona mejor con fondo liso o con degradado suave.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Text("Sensibilidad del borde: " + threshold, fontSize = 12.sp)
                 Slider(
                     value = threshold.toFloat(),

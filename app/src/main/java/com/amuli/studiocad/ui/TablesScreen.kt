@@ -1,6 +1,10 @@
 package com.amuli.studiocad.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amuli.studiocad.model.AppStore
@@ -29,10 +34,24 @@ fun TablesScreen(store: AppStore) {
     var dialog by remember { mutableStateOf("") }
     var incKey by remember { mutableStateOf(MeasureKey.CHEST) }
     var rev by remember { mutableStateOf(0) }
+    var selKey by remember { mutableStateOf(MeasureKey.CHEST) }
+    var showFig by remember { mutableStateOf(true) }
 
+    Column(modifier = Modifier.fillMaxSize()) {
+    if (showFig) {
+        val mmSel = t.get(store.size, selKey)
+        MeasureFigure(
+            row = t.row(store.size),
+            sel = selKey,
+            valueText = fmtLen(mmSel, cm) + " " + unitName(cm),
+            dark = store.dark,
+            modifier = Modifier.fillMaxWidth().height(250.dp)
+        )
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .weight(1f)
             .verticalScroll(rememberScrollState())
             .padding(12.dp)
     ) {
@@ -73,11 +92,19 @@ fun TablesScreen(store: AppStore) {
             }
         }
         SectionCard("Medidas de la talla " + store.size + " (" + unitName(cm) + ")") {
+            GhostButton(if (showFig) "Ocultar maniquí" else "Mostrar maniquí", { showFig = !showFig })
+            Text(
+                "Toca una medida o escribe en ella: el maniquí de arriba muestra en qué parte del cuerpo se toma.",
+                fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
             for (k in MeasureKey.values()) {
                 val mm = t.get(store.size, k)
                 val shown = if (cm) mm / 10.0 else mm
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(if (k == selKey) MaterialTheme.colorScheme.surfaceVariant else androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable { selKey = k },
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(k.label, fontSize = 12.sp, modifier = Modifier.weight(1f))
@@ -89,7 +116,7 @@ fun TablesScreen(store: AppStore) {
                             val newMm = if (cm) d * 10.0 else d
                             store.updateTable(t.withValue(store.size, k, newMm))
                         },
-                        modifier = Modifier.width(110.dp)
+                        modifier = Modifier.width(110.dp).onFocusChanged { if (it.hasFocus) selKey = k }
                     )
                     GhostButton("Δ", {
                         incKey = k
@@ -102,6 +129,7 @@ fun TablesScreen(store: AppStore) {
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
+    }
     }
 
     when (dialog) {

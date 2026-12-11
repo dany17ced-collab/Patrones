@@ -77,15 +77,15 @@ class Scene(val cx: Float, val top: Float, val s: Float) {
         }
 
         /** Encuadra solo la parte pedida (superior o inferior) para verla más grande. */
-        fun fitPart(bm: BodyModel, w: Float, h: Float, part: BodyPart, hemMm: Double): Scene {
+        fun fitPart(bm: BodyModel, w: Float, h: Float, part: BodyPart, hemMm: Double, bust: Boolean = false): Scene {
             if (part == BodyPart.FULL) return fit(bm, w, h)
             val y0: Double
             val y1: Double
             val half: Double
             if (part == BodyPart.UPPER) {
-                y0 = 0.0
+                y0 = if (bust) bm.shY - 110.0 else 0.0
                 y1 = max(bm.crotchY, hemMm) + 60.0
-                half = bm.shoulderHalf + bm.armHalf * 2.0 + bm.armLen * 0.22
+                half = if (bust) bm.shoulderHalf * 1.9 else bm.shoulderHalf + bm.armHalf * 2.0 + bm.armLen * 0.22
             } else {
                 y0 = bm.waistY - 130.0
                 y1 = bm.H * 1.01
@@ -227,7 +227,7 @@ private fun headPath(bm: BodyModel, sc: Scene, cx: Double): Path {
     val hw = hh * 0.36
     val segs = listOf(
         doubleArrayOf(cx, 0.0, cx + hw * 0.85, 0.0, cx + hw, hh * 0.20, cx + hw, hh * 0.44),
-        doubleArrayOf(cx + hw, hh * 0.44, cx + hw, hh * 0.70, cx + hw * 0.55, hh * 0.98, cx, hh)
+        doubleArrayOf(cx + hw, hh * 0.44, cx + hw, hh * 0.76, cx + hw * 0.62, hh, cx, hh)
     )
     if (cx != 0.0) {
         // vista de lado: óvalo ligeramente desplazado
@@ -240,15 +240,32 @@ private fun headPath(bm: BodyModel, sc: Scene, cx: Double): Path {
     return symPath(sc, segs)
 }
 
+/** Cuello y tapa del busto de costura. */
+private fun DrawScope.drawNeckStub(bm: BodyModel, sc: Scene, base: Color, edge: Color) {
+    val top = bm.shY - 66.0
+    val stub = ribbonPath(
+        listOf(sc.pt(0.0, bm.shY - 12.0), sc.pt(0.0, top)),
+        listOf(sc.len(bm.neckHalf * 0.95), sc.len(bm.neckHalf * 0.80))
+    )
+    fillShaded(stub, base, edge)
+    val cap = Path()
+    cap.addOval(
+        androidx.compose.ui.geometry.Rect(
+            sc.x(-bm.neckHalf * 0.80), sc.y(top - 12.0), sc.x(bm.neckHalf * 0.80), sc.y(top + 12.0)
+        )
+    )
+    fillShaded(cap, lighten(base, 0.18f), edge)
+}
+
 /** Dibuja el maniquí 2.5D en la vista indicada; part permite mostrar solo la mitad superior o inferior. */
-fun DrawScope.drawBody(bm: BodyModel, view: BodyView, sc: Scene, dark: Boolean, part: BodyPart = BodyPart.FULL) {
-    val base = if (dark) Color(0xFFC3C9D2) else Color(0xFFDDD6CB)
+fun DrawScope.drawBody(bm: BodyModel, view: BodyView, sc: Scene, dark: Boolean, part: BodyPart = BodyPart.FULL, bust: Boolean = false) {
+    val base = if (bust) (if (dark) Color(0xFFC9C0B0) else Color(0xFFDCD0BB)) else if (dark) Color(0xFFC3C9D2) else Color(0xFFDDD6CB)
     val edge = shade(base, 0.62f)
     val front = view == BodyView.FRONT || view == BodyView.BACK
     val fx = if (view == BodyView.LEFT) -1.0 else 1.0
-    val showHead = part != BodyPart.LOWER
-    val showArms = part != BodyPart.LOWER
-    val showLegs = part != BodyPart.UPPER
+    val showHead = part != BodyPart.LOWER && !bust
+    val showArms = part != BodyPart.LOWER && !bust
+    val showLegs = part != BodyPart.UPPER && !bust
 
     if (showLegs) {
         drawOval(
@@ -344,6 +361,8 @@ fun DrawScope.drawBody(bm: BodyModel, view: BodyView, sc: Scene, dark: Boolean, 
         if (showHead) {
             fillShaded(neckPath, base, edge)
             fillShaded(headPath(bm, sc, headCx), base, edge)
+        } else if (bust) {
+            drawNeckStub(bm, sc, base, edge)
         }
         // línea de cintura suave
         val waistLine = Path()
@@ -393,6 +412,8 @@ fun DrawScope.drawBody(bm: BodyModel, view: BodyView, sc: Scene, dark: Boolean, 
         if (showHead) {
             fillShaded(neckPath, base, edge)
             fillShaded(headPath(bm, sc, headCx), base, edge)
+        } else if (bust) {
+            drawNeckStub(bm, sc, base, edge)
         }
         if (showArms) {
             val a0y = bm.shY + bm.drop + bm.armHalf * 0.6
@@ -405,5 +426,15 @@ fun DrawScope.drawBody(bm: BodyModel, view: BodyView, sc: Scene, dark: Boolean, 
             )
             fillShaded(ribbonPath(csA, wsA), shade(base, 1.04f), edge)
         }
+    }
+    if (bust) {
+        val bottom = Path()
+        bottom.addOval(
+            androidx.compose.ui.geometry.Rect(
+                sc.x(-bm.hipHalf * 0.95), sc.y(bm.crotchY - 20.0), sc.x(bm.hipHalf * 0.95), sc.y(bm.crotchY + 6.0)
+            )
+        )
+        drawPath(bottom, shade(base, 0.72f))
+        drawPath(bottom, edge.copy(alpha = 0.5f), style = Stroke(width = 1.1f))
     }
 }

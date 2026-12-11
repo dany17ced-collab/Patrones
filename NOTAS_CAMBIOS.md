@@ -69,3 +69,9 @@
 ## Octava versión
 - Maniquí rediseñado: cabeza ovalada, hombros con trapecio y deltoide, torso con cintura y cadera suaves,
   pies redondeados, sombreado cilíndrico y colores mate.
+- Maniquí: nuevo estilo "Busto de costura" (por defecto en prendas superiores): torso con cuello y tapa, sin cabeza ni brazos;
+  "Maniquí con cuerpo" mantiene el cuerpo completo.
+
+## Novena versión
+- Medidas: figura del maniquí arriba que muestra dónde se toma la medida elegida (anillo o línea con topes).
+- Foto: recorte manual (arrastrar un cuadro), fondo con degradado y sombras suprimidas.

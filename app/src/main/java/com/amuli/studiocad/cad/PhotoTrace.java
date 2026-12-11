@@ -27,41 +27,118 @@ public final class PhotoTrace {
     private static final int[] DX = {1, 1, 0, -1, -1, -1, 0, 1};
     private static final int[] DY = {0, 1, 1, 1, 0, -1, -1, -1};
 
-    private static int[] backgroundColor(int[] argb, int w, int h) {
-        int fw = Math.max(2, Math.min(w, h) / 50);
-        int cap = 2 * fw * (w + h);
-        int[] rs = new int[cap];
-        int[] gs = new int[cap];
-        int[] bs = new int[cap];
-        int n = 0;
+    /** Resuelve el sistema 3x3 de minimos cuadrados (a + b*u + c*v). */
+    private static double[] solve3(double[][] m, double[] r) {
+        double[][] a = new double[3][4];
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) a[i][j] = m[i][j];
+            a[i][3] = r[i];
+        }
+        for (int col = 0; col < 3; col++) {
+            int piv = col;
+            for (int i = col + 1; i < 3; i++) if (Math.abs(a[i][col]) > Math.abs(a[piv][col])) piv = i;
+            double[] t = a[col];
+            a[col] = a[piv];
+            a[piv] = t;
+            if (Math.abs(a[col][col]) < 1e-9) return new double[]{r[0] / Math.max(1e-9, m[0][0]), 0, 0};
+            for (int i = 0; i < 3; i++) {
+                if (i == col) continue;
+                double f = a[i][col] / a[col][col];
+                for (int j = col; j < 4; j++) a[i][j] -= f * a[col][j];
+            }
+        }
+        return new double[]{a[0][3] / a[0][0], a[1][3] / a[1][1], a[2][3] / a[2][2]};
+    }
+
+    /**
+     * Modelo del fondo: plano de color (a + b*u + c*v por canal) ajustado con el borde de la foto.
+     * Asi un fondo con degradado no se confunde con la prenda.
+     */
+    private static double[][] backgroundModel(int[] argb, int w, int h) {
+        int fw = Math.max(3, Math.min(w, h) / 40);
+        double[][] coef = new double[3][3];
+        boolean[] keep = new boolean[w * h];
         for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
-                if (x < fw || y < fw || x >= w - fw || y >= h - fw) {
-                    if (n >= cap) continue;
-                    int c = argb[y * w + x];
-                    rs[n] = (c >> 16) & 255;
-                    gs[n] = (c >> 8) & 255;
-                    bs[n] = c & 255;
-                    n++;
+                if (x < fw || y < fw || x >= w - fw || y >= h - fw) keep[y * w + x] = true;
+            }
+        }
+        for (int iter = 0; iter < 3; iter++) {
+            double n = 0, su = 0, sv = 0, suu = 0, suv = 0, svv = 0;
+            double[] sc = new double[3];
+            double[] scu = new double[3];
+            double[] scv = new double[3];
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int i = y * w + x;
+                    if (!keep[i]) continue;
+                    double u = (x - w / 2.0) / (w / 2.0);
+                    double v = (y - h / 2.0) / (h / 2.0);
+                    int c = argb[i];
+                    double[] ch = {(c >> 16) & 255, (c >> 8) & 255, c & 255};
+                    n += 1;
+                    su += u;
+                    sv += v;
+                    suu += u * u;
+                    suv += u * v;
+                    svv += v * v;
+                    for (int k = 0; k < 3; k++) {
+                        sc[k] += ch[k];
+                        scu[k] += ch[k] * u;
+                        scv[k] += ch[k] * v;
+                    }
+                }
+            }
+            if (n < 10) break;
+            double[][] m = {{n, su, sv}, {su, suu, suv}, {sv, suv, svv}};
+            for (int k = 0; k < 3; k++) {
+                coef[k] = solve3(m, new double[]{sc[k], scu[k], scv[k]});
+            }
+            // descarta los puntos del borde que no se parecen al fondo (por ejemplo la prenda tocando el borde)
+            for (int y = 0; y < h; y++) {
+                for (int x = 0; x < w; x++) {
+                    int i = y * w + x;
+                    if (!(x < fw || y < fw || x >= w - fw || y >= h - fw)) continue;
+                    double u = (x - w / 2.0) / (w / 2.0);
+                    double v = (y - h / 2.0) / (h / 2.0);
+                    int c = argb[i];
+                    double dr = ((c >> 16) & 255) - (coef[0][0] + coef[0][1] * u + coef[0][2] * v);
+                    double dg = ((c >> 8) & 255) - (coef[1][0] + coef[1][1] * u + coef[1][2] * v);
+                    double db = (c & 255) - (coef[2][0] + coef[2][1] * u + coef[2][2] * v);
+                    keep[i] = Math.sqrt(dr * dr + dg * dg + db * db) < 28.0;
                 }
             }
         }
-        Arrays.sort(rs, 0, n);
-        Arrays.sort(gs, 0, n);
-        Arrays.sort(bs, 0, n);
-        int m = n / 2;
-        return new int[]{rs[m], gs[m], bs[m]};
+        return coef;
     }
 
     private static int[] distances(int[] argb, int w, int h) {
-        int[] bg = backgroundColor(argb, w, h);
+        double[][] cf = backgroundModel(argb, w, h);
         int[] d = new int[w * h];
-        for (int i = 0; i < d.length; i++) {
-            int c = argb[i];
-            int dr = ((c >> 16) & 255) - bg[0];
-            int dg = ((c >> 8) & 255) - bg[1];
-            int db = (c & 255) - bg[2];
-            d[i] = (int) Math.sqrt((double) (dr * dr + dg * dg + db * db));
+        for (int y = 0; y < h; y++) {
+            double v = (y - h / 2.0) / (h / 2.0);
+            for (int x = 0; x < w; x++) {
+                double u = (x - w / 2.0) / (w / 2.0);
+                int c = argb[y * w + x];
+                double r = (c >> 16) & 255;
+                double g = (c >> 8) & 255;
+                double b = c & 255;
+                double br = cf[0][0] + cf[0][1] * u + cf[0][2] * v;
+                double bg = cf[1][0] + cf[1][1] * u + cf[1][2] * v;
+                double bb = cf[2][0] + cf[2][1] * u + cf[2][2] * v;
+                double dr = r - br;
+                double dg = g - bg;
+                double db = b - bb;
+                double dist = Math.sqrt(dr * dr + dg * dg + db * db);
+                // sombra: mas oscuro que el fondo pero con el mismo tono -> casi fondo
+                double s1 = r + g + b + 1.0;
+                double s2 = br + bg + bb + 1.0;
+                if (s1 < s2 * 0.93) {
+                    double cd = Math.abs(r / s1 - br / s2) + Math.abs(g / s1 - bg / s2) + Math.abs(b / s1 - bb / s2);
+                    if (cd < 0.045) dist *= 0.35;
+                }
+                d[y * w + x] = (int) dist;
+            }
         }
         return d;
     }
