@@ -89,7 +89,7 @@ fun MannequinScreen(store: AppStore) {
     else if (partSel == 3) BodyPart.FULL
     else if (info.isTop) BodyPart.UPPER
     else BodyPart.LOWER
-    val bust = styleSel == 0 && part == BodyPart.UPPER
+    val bust = styleSel == 1 && part == BodyPart.UPPER
     val bg = if (dark) Color(0xFF1D2329) else Color(0xFFF6EEE2)
     val floor = if (dark) Color(0xFF3A444E) else Color(0xFFD8C9B0)
 
@@ -112,11 +112,14 @@ fun MannequinScreen(store: AppStore) {
                 Chip("Cuerpo completo", partSel == 3) { partSel = 3 }
             }
             ChipRow {
-                Chip("Busto de costura", styleSel == 0) { styleSel = 0 }
-                Chip("Maniquí con cuerpo", styleSel == 1) { styleSel = 1 }
+                Chip("Vista de producto", styleSel == 0) { styleSel = 0 }
+                Chip("Busto de costura", styleSel == 1) { styleSel = 1 }
+                Chip("Maniquí con cuerpo", styleSel == 2) { styleSel = 2 }
             }
             ChipRow { for (s in table.sizes) Chip(s, s == curSize) { store.updateSize(s) } }
-            Canvas(
+            if (styleSel == 0 && info.isTop && finished && (view == BodyView.FRONT || view == BodyView.BACK)) {
+                ProductView(store, view == BodyView.BACK, 470.dp)
+            } else Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(470.dp)

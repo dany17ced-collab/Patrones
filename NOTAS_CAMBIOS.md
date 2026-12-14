@@ -75,3 +75,8 @@
 ## Novena versión
 - Medidas: figura del maniquí arriba que muestra dónde se toma la medida elegida (anillo o línea con topes).
 - Foto: recorte manual (arrastrar un cuadro), fondo con degradado y sombras suprimidas.
+
+## Décima versión
+- Maniquí: nueva "Vista de producto" (por defecto para prendas superiores terminadas): dibuja la prenda como foto de catálogo
+  a partir de los moldes reales (cuerpo, mangas, cuello, tapeta/botones, bolsillo, puños, bajo).
+- Vista de producto v2: silueta de prenda puesta (hombros inclinados que pasan a la manga, costura de sisa o ranglán, puños, cintura suave, pliegues y sombreado lateral).
