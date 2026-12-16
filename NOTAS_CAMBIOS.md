@@ -61,35 +61,15 @@
 - Revisión de calce en vivo: copa de la manga contra la sisa del cuerpo, y cuello contra el escote (con veredicto).
 - Moldes por defecto: bajo curvo y vuelo en el costado en el cuerpo; copa de manga asimétrica y bajo de manga curvo.
 
-## Séptima versión
-- Tendido en pantalla completa (⛶) para editar a mano.
-- Botones: Doblar al hilo, Doblar contra el hilo, Desdoblar, Subir/Izq./Der. (desliza hasta tocar otra pieza).
-- "Guardar como guía": guarda el orden de tus piezas y lo usa como punto de partida en los próximos acomodos de esa prenda.
-
-## Octava versión
-- Maniquí rediseñado: cabeza ovalada, hombros con trapecio y deltoide, torso con cintura y cadera suaves,
-  pies redondeados, sombreado cilíndrico y colores mate.
-- Maniquí: nuevo estilo "Busto de costura" (por defecto en prendas superiores): torso con cuello y tapa, sin cabeza ni brazos;
-  "Maniquí con cuerpo" mantiene el cuerpo completo.
-
-## Novena versión
-- Medidas: figura del maniquí arriba que muestra dónde se toma la medida elegida (anillo o línea con topes).
-- Foto: recorte manual (arrastrar un cuadro), fondo con degradado y sombras suprimidas.
-
-## Décima versión
-- Maniquí: nueva "Vista de producto" (por defecto para prendas superiores terminadas): dibuja la prenda como foto de catálogo
-  a partir de los moldes reales (cuerpo, mangas, cuello, tapeta/botones, bolsillo, puños, bajo).
-- Vista de producto v2: silueta de prenda puesta (hombros inclinados que pasan a la manga, costura de sisa o ranglán, puños, cintura suave, pliegues y sombreado lateral).
-
-## Rediseño visual profesional – realismo de confección
-- Se incorporó el visor anatómico 3D OpenGL ES 2.0 con 16 mallas OBJ independientes: niño y niña, tallas 2, 4, 6, 8, 10, 12, 14 y 16. Permite órbita táctil, zoom por pellizco y recentrado.
-- La ficha de puntadas ahora representa puntadas de máquina con paso repetible, hilo con relieve y reflejo, penetraciones de aguja y configuraciones diferenciadas para recta, doble pespunte, overlock y recubridora.
-- Las telas en la vista de prenda incorporan microtextura recortada al contorno: punto, piqué, tejido plano, canalé y sarga tipo denim, además de luces, sombras y pliegues suaves.
-- La vista de prenda terminada incorpora pespuntes de hombro, costados y bajo con doble línea, volumen y detalle de hilo.
-- Los moldes ahora diferencian visualmente línea de corte y línea de costura, muestran piquetes, hilo de tela, marcas y una leyenda técnica.
-- Las miniaturas de moldes usan relleno textil, contorno de corte, línea de costura, piquetes y dirección del hilo.
-
-### Alcance y validación
-- Se conservaron los motores existentes de patronaje, gradación, edición, cálculo de tendido y exportación.
-- El visor OBJ es 3D real; las vistas de prendas y moldes siguen siendo renderizado 2D/2.5D de Canvas, mejorado con sombreado y textura. Esta entrega no incorpora todavía simulación física de tela ni colisión 3D de prendas.
-- No se ejecutó una compilación Gradle en este entorno. La compilación final debe validarse en GitHub Actions antes de instalar el APK.
+## Séptima versión: maniquí 3D liso en Medidas
+- Pantalla Medidas: el maniquí ahora es 3D real, gris claro y mate, sin cara ni pelo, de pie sobre una base plana de metal.
+  Se arma desde cero con las medidas de la talla (estatura, pecho, cintura, cadera, brazos, piernas...), sirve para niño, niña y adulto.
+- Se gira con el dedo: a los lados para dar la vuelta y arriba/abajo para inclinarlo. Doble toque: vuelve al frente.
+- Proporciones reales: la cintura, cadera y entrepierna se ubican por proporción de la estatura (torso más corto, piernas y brazos más largos); las líneas de medida (largo delantero/espalda, tiro, largo de pantalón y manga) marcan el tramo sobre la figura.
+- Más de niño en tallas chicas: cabeza más redonda y grande, cuello corto y grueso, hombros más angostos, barriga redonda, brazos, piernas y manos más gorditos, dedos cortos. En tallas grandes y adulto vuelve a proporciones de adulto.
+- Cuerpo con forma: pecho, barriga y glúteos distintos por delante y por detrás, cabeza con nuca y mentón, rodillas, pantorrillas, manos con dedos y pulgar, pies.
+- Las marcas de medida (anillos y líneas con topes) son 3D y giran junto con el cuerpo. Las medidas de espalda
+  (ancho de espalda, largo de espalda, tiro de atrás) giran solas a la vista de espaldas.
+- Flecha fija de estatura a la izquierda (se oculta cuando eliges "Estatura").
+- Archivos: `mannequin/Body3D.kt` (nuevo: malla 3D y dibujo), `mannequin/ChildFigure.kt` (solo se usa `figShoulderHalf`),
+  `ui/MeasureFigure.kt` y `ui/TablesScreen.kt` (pasa la unidad cm/mm). La pantalla Maniquí (prendas) no se tocó.
