@@ -80,3 +80,16 @@
 - Maniquí: nueva "Vista de producto" (por defecto para prendas superiores terminadas): dibuja la prenda como foto de catálogo
   a partir de los moldes reales (cuerpo, mangas, cuello, tapeta/botones, bolsillo, puños, bajo).
 - Vista de producto v2: silueta de prenda puesta (hombros inclinados que pasan a la manga, costura de sisa o ranglán, puños, cintura suave, pliegues y sombreado lateral).
+
+## Rediseño visual profesional – realismo de confección
+- Se incorporó el visor anatómico 3D OpenGL ES 2.0 con 16 mallas OBJ independientes: niño y niña, tallas 2, 4, 6, 8, 10, 12, 14 y 16. Permite órbita táctil, zoom por pellizco y recentrado.
+- La ficha de puntadas ahora representa puntadas de máquina con paso repetible, hilo con relieve y reflejo, penetraciones de aguja y configuraciones diferenciadas para recta, doble pespunte, overlock y recubridora.
+- Las telas en la vista de prenda incorporan microtextura recortada al contorno: punto, piqué, tejido plano, canalé y sarga tipo denim, además de luces, sombras y pliegues suaves.
+- La vista de prenda terminada incorpora pespuntes de hombro, costados y bajo con doble línea, volumen y detalle de hilo.
+- Los moldes ahora diferencian visualmente línea de corte y línea de costura, muestran piquetes, hilo de tela, marcas y una leyenda técnica.
+- Las miniaturas de moldes usan relleno textil, contorno de corte, línea de costura, piquetes y dirección del hilo.
+
+### Alcance y validación
+- Se conservaron los motores existentes de patronaje, gradación, edición, cálculo de tendido y exportación.
+- El visor OBJ es 3D real; las vistas de prendas y moldes siguen siendo renderizado 2D/2.5D de Canvas, mejorado con sombreado y textura. Esta entrega no incorpora todavía simulación física de tela ni colisión 3D de prendas.
+- No se ejecutó una compilación Gradle en este entorno. La compilación final debe validarse en GitHub Actions antes de instalar el APK.

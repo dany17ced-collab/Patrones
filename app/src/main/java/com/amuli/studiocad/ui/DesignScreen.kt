@@ -26,9 +26,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,36 +75,52 @@ fun PiecePreview(piece: PatternPiece, color: Color, modifier: Modifier) {
 }
 
 private fun DrawScope.drawPiecePreview(piece: PatternPiece, color: Color, line: Color) {
-    val cut = piece.cutPolygon(true, 10)
-    val sew = piece.sewPolygon(true, 10)
-    if (cut.size < 3) return
+    val cut = piece.cutPolygon(true, 14)
+    val sew = piece.sewPolygon(true, 14)
+    if (cut.size < 3 || sew.size < 3) return
     val b = Geo.bounds(cut)
-    val w = size.width.toDouble()
-    val h = size.height.toDouble()
-    val s = min((w - 16.0) / max1(b.w), (h - 16.0) / max1(b.h))
+    val w = size.width.toDouble(); val h = size.height.toDouble()
+    val s = min((w - 26.0) / max1(b.w), (h - 28.0) / max1(b.h))
     val ox = (w - b.w * s) / 2.0 - b.minX * s
     val oy = (h - b.h * s) / 2.0 - b.minY * s
+    fun map(q: Pt) = Offset((q.x * s + ox).toFloat(), (q.y * s + oy).toFloat())
     val cp = Path()
-    for (i in cut.indices) {
-        val o = Offset((cut[i].x * s + ox).toFloat(), (cut[i].y * s + oy).toFloat())
-        if (i == 0) cp.moveTo(o.x, o.y) else cp.lineTo(o.x, o.y)
-    }
+    cut.forEachIndexed { i, q -> val o = map(q); if (i == 0) cp.moveTo(o.x, o.y) else cp.lineTo(o.x, o.y) }
     cp.close()
-    drawPath(cp, color.copy(alpha = 0.35f))
-    drawPath(cp, line.copy(alpha = 0.5f), style = Stroke(width = 1f))
-    val sp = Path()
-    for (i in sew.indices) {
-        val o = Offset((sew[i].x * s + ox).toFloat(), (sew[i].y * s + oy).toFloat())
-        if (i == 0) sp.moveTo(o.x, o.y) else sp.lineTo(o.x, o.y)
+    val bounds = cp.getBounds()
+    drawPath(cp, Brush.verticalGradient(listOf(Color(0xFFF1E7D5), color.copy(alpha = 0.72f), color.copy(alpha = 0.88f)), bounds.top, bounds.bottom))
+    clipPath(cp) {
+        var x = bounds.left
+        while (x < bounds.right) {
+            drawLine(Color.Black.copy(alpha = 0.055f), Offset(x, bounds.top), Offset(x, bounds.bottom), strokeWidth = 0.55f)
+            x += 5f
+        }
+        var y = bounds.top
+        while (y < bounds.bottom) {
+            drawLine(Color.White.copy(alpha = 0.10f), Offset(bounds.left, y), Offset(bounds.right, y), strokeWidth = 0.45f)
+            y += 5f
+        }
     }
+    drawPath(cp, Color(0xFF5C7484), style = Stroke(width = 1.35f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 3.5f), 0f)))
+    val sp = Path()
+    sew.forEachIndexed { i, q -> val o = map(q); if (i == 0) sp.moveTo(o.x, o.y) else sp.lineTo(o.x, o.y) }
     sp.close()
-    drawPath(sp, line, style = Stroke(width = 1.6f))
+    drawPath(sp, Color(0xFFB66A32), style = Stroke(width = 1.45f))
+    // Piquetes y marcas de montaje.
+    for (nt in piece.notches) {
+        val q = map(piece.notchPoint(nt))
+        drawCircle(Color(0xFFE05C4B), 2.2f, q)
+        drawLine(Color(0xFFE05C4B), Offset(q.x - 3f, q.y - 4f), Offset(q.x + 3f, q.y + 4f), strokeWidth = 1.25f)
+    }
+    for (mark in piece.marks) drawCircle(Color(0xFFCE8C42), 2.5f, map(Pt(mark.x, mark.y)))
     val g = piece.grain
-    val ga = Offset((g.x1 * s + ox).toFloat(), (g.y1 * s + oy).toFloat())
-    val gb = Offset((g.x2 * s + ox).toFloat(), (g.y2 * s + oy).toFloat())
-    drawLine(Color(0xFF3B82F6), ga, gb, strokeWidth = 1.6f)
-    drawLine(Color(0xFF3B82F6), gb, Offset(gb.x - 3f, gb.y - 6f), strokeWidth = 1.6f)
-    drawLine(Color(0xFF3B82F6), gb, Offset(gb.x + 3f, gb.y - 6f), strokeWidth = 1.6f)
+    val ga = map(Pt(g.x1, g.y1)); val gb = map(Pt(g.x2, g.y2))
+    drawLine(Color(0xFF397FB5), ga, gb, strokeWidth = 1.5f)
+    val dx = gb.x - ga.x; val dy = gb.y - ga.y
+    val len = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+    val ux = dx / len; val uy = dy / len; val nx = -uy; val ny = ux
+    drawLine(Color(0xFF397FB5), gb, Offset(gb.x - ux * 6f + nx * 3f, gb.y - uy * 6f + ny * 3f), strokeWidth = 1.4f)
+    drawLine(Color(0xFF397FB5), gb, Offset(gb.x - ux * 6f - nx * 3f, gb.y - uy * 6f - ny * 3f), strokeWidth = 1.4f)
 }
 
 private fun makeBasic(kind: Int, w: Double, h: Double): PatternPiece {

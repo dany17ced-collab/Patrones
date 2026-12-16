@@ -99,7 +99,10 @@ fun MannequinScreen(store: AppStore) {
             .verticalScroll(rememberScrollState())
             .padding(12.dp)
     ) {
-        SectionCard("Maniquí · " + g.name) {
+        // Visor anatómico 3D real (malla OBJ independiente por sexo y talla).
+        Mannequin3DPanel(store)
+
+        SectionCard("Vista de confección · " + g.name) {
             ChipRow { for (v in BodyView.values()) Chip(v.label, view == v) { view = v } }
             ChipRow {
                 Chip("Prenda terminada (ya cosida)", finished) { finished = true }

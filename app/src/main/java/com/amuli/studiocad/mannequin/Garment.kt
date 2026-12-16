@@ -57,50 +57,70 @@ private fun openPath(pts: List<Offset>): Path {
 }
 
 private fun DrawScope.drawTexture(b: Rect, fabric: Fabric, rib: Boolean, u: Float) {
-    val ink = Color.Black
+    // Textura a escala de pantalla: hilos y bucles sutiles, sin convertir la prenda en un patrón ruidoso.
+    val step = (u * if (rib) 1.45f else 2.65f).coerceIn(2.4f, 8f)
+    val darkInk = Color.Black.copy(alpha = if (rib) 0.18f else 0.075f)
+    val lightInk = Color.White.copy(alpha = if (rib) 0.13f else 0.10f)
     if (rib) {
-        var x = b.left
+        var x = b.left - b.height * 0.15f
         while (x < b.right) {
-            drawLine(ink.copy(alpha = 0.20f), Offset(x, b.top), Offset(x, b.bottom), strokeWidth = u * 0.7f)
-            x += u * 1.7f
+            drawLine(darkInk, Offset(x, b.top), Offset(x, b.bottom), strokeWidth = max(0.65f, u * 0.55f))
+            drawLine(lightInk, Offset(x + step * 0.32f, b.top), Offset(x + step * 0.32f, b.bottom), strokeWidth = max(0.45f, u * 0.24f))
+            x += step
         }
         return
     }
-    if (fabric.category == FabricCategory.KNIT) {
-        if (fabric.id == "pique") {
-            var y = b.top
+    when {
+        fabric.category == FabricCategory.KNIT && fabric.id == "pique" -> {
+            var y = b.top + step * 0.5f
+            var row = 0
             while (y < b.bottom) {
-                var x = b.left
+                var x = b.left + if (row % 2 == 0) 0f else step * 0.5f
                 while (x < b.right) {
-                    drawCircle(ink.copy(alpha = 0.13f), radius = u * 0.5f, center = Offset(x, y))
-                    x += u * 2.4f
+                    drawOval(darkInk, Offset(x, y), Size(max(1f, step * 0.48f), max(1f, step * 0.34f)))
+                    drawArc(lightInk, 205f, 130f, false, Offset(x, y), Size(max(1f, step * 0.48f), max(1f, step * 0.34f)), style = Stroke(width = max(0.45f, u * 0.24f)))
+                    x += step
                 }
-                y += u * 2.4f
-            }
-        } else {
-            var x = b.left
-            while (x < b.right) {
-                drawLine(ink.copy(alpha = 0.07f), Offset(x, b.top), Offset(x, b.bottom), strokeWidth = u * 0.5f)
-                x += u * 2.2f
+                y += step
+                row++
             }
         }
-    } else {
-        if (fabric.id == "denim") {
-            var x = b.left - b.height
-            while (x < b.right) {
-                drawLine(ink.copy(alpha = 0.10f), Offset(x, b.bottom), Offset(x + b.height, b.top), strokeWidth = u * 0.5f)
-                x += u * 2.4f
-            }
-        } else {
+        fabric.category == FabricCategory.KNIT -> {
             var x = b.left
             while (x < b.right) {
-                drawLine(ink.copy(alpha = 0.05f), Offset(x, b.top), Offset(x, b.bottom), strokeWidth = u * 0.4f)
-                x += u * 2.6f
+                drawLine(darkInk, Offset(x, b.top), Offset(x, b.bottom), strokeWidth = max(0.55f, u * 0.42f))
+                drawLine(lightInk, Offset(x + step * 0.28f, b.top), Offset(x + step * 0.28f, b.bottom), strokeWidth = max(0.45f, u * 0.22f))
+                x += step
+            }
+            // Pequeños arcos alternos: apariencia de punto de jersey.
+            var y = b.top + step * 0.5f
+            while (y < b.bottom) {
+                var x2 = b.left + step * 0.5f
+                while (x2 < b.right) {
+                    drawArc(darkInk, 190f, 160f, false, Offset(x2, y), Size(step * 0.62f, step * 0.42f), style = Stroke(width = max(0.45f, u * 0.22f)))
+                    x2 += step * 1.25f
+                }
+                y += step * 1.15f
+            }
+        }
+        fabric.id == "denim" -> {
+            var x = b.left - b.height
+            while (x < b.right) {
+                drawLine(darkInk, Offset(x, b.bottom), Offset(x + b.height, b.top), strokeWidth = max(0.6f, u * 0.48f))
+                drawLine(lightInk, Offset(x + step * 0.4f, b.bottom), Offset(x + b.height + step * 0.4f, b.top), strokeWidth = max(0.4f, u * 0.2f))
+                x += step * 1.7f
+            }
+        }
+        else -> {
+            var x = b.left
+            while (x < b.right) {
+                drawLine(darkInk, Offset(x, b.top), Offset(x, b.bottom), strokeWidth = max(0.45f, u * 0.30f))
+                x += step
             }
             var y = b.top
             while (y < b.bottom) {
-                drawLine(ink.copy(alpha = 0.05f), Offset(b.left, y), Offset(b.right, y), strokeWidth = u * 0.4f)
-                y += u * 2.6f
+                drawLine(lightInk.copy(alpha = 0.65f), Offset(b.left, y), Offset(b.right, y), strokeWidth = max(0.4f, u * 0.24f))
+                y += step
             }
         }
     }
@@ -633,15 +653,16 @@ private fun DrawScope.drawBottomSide(bm: BodyModel, view: BodyView, sc: Scene, g
     drawStitch(gs.machine(Op.HEM), listOf(sc.pt(lx - st[4].half, hemY - 8.0), sc.pt(lx + st[4].half, hemY - 8.0)), thread, u)
 }
 
-/** Vista "al corte": piezas planas acomodadas para revisar el molde. */
+/** Vista de patronaje: corte, costura, piquetes, hilo y marcas con jerarquía técnica clara. */
 fun DrawScope.drawMolds(pieces: List<PatternPiece>, fabric: Fabric, dark: Boolean) {
     class Item(val p: PatternPiece, val cut: List<Pt>, val sew: List<Pt>, val w: Double, val h: Double)
     val items = ArrayList<Item>()
     var totalArea = 0.0
     var maxW = 0.0
     for (p in pieces) {
-        val cut = p.cutPolygon(false, 10)
-        val sew = p.sewPolygon(false, 10)
+        val cut = p.cutPolygon(false, 14)
+        val sew = p.sewPolygon(false, 14)
+        if (cut.size < 3 || sew.size < 3) continue
         val b = Geo.bounds(cut)
         items.add(Item(p, cut, sew, b.w, b.h))
         totalArea += b.w * b.h
@@ -649,7 +670,7 @@ fun DrawScope.drawMolds(pieces: List<PatternPiece>, fabric: Fabric, dark: Boolea
     }
     if (items.isEmpty()) return
     items.sortByDescending { it.h }
-    val gap = 40.0
+    val gap = 46.0
     val rowW = max(maxW, sqrt(totalArea * 2.2))
     val px = ArrayList<Double>()
     val py = ArrayList<Double>()
@@ -663,37 +684,72 @@ fun DrawScope.drawMolds(pieces: List<PatternPiece>, fabric: Fabric, dark: Boolea
             y += rowH + gap
             rowH = 0.0
         }
-        px.add(x)
-        py.add(y)
+        px.add(x); py.add(y)
         x += item.w + gap
         usedW = max(usedW, x - gap)
         rowH = max(rowH, item.h)
     }
     val totalH = y + rowH
-    val s = min(size.width * 0.94f / usedW.toFloat(), size.height * 0.94f / totalH.toFloat())
+    val s = min(size.width * 0.91f / usedW.toFloat(), size.height * 0.86f / totalH.toFloat())
     val ox = (size.width - (usedW * s).toFloat()) / 2f
-    val oy = (size.height - (totalH * s).toFloat()) / 2f
+    val oy = (size.height - (totalH * s).toFloat()) / 2f + 10f
     val base = Color(fabric.color)
-    val ink = if (dark) Color(0xFFEDEDED) else Color(0xFF222222)
-    val dash = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f)
+    val ink = if (dark) Color(0xFFE9E4DA) else Color(0xFF292D34)
+    val seamInk = if (dark) Color(0xFFFFC66D) else Color(0xFFB66A32)
+    val cutInk = if (dark) Color(0xFFB5C8D5) else Color(0xFF607B8B)
+    val dash = PathEffect.dashPathEffect(floatArrayOf(7f, 4f), 0f)
     for (i in items.indices) {
         val item = items[i]
         val b = Geo.bounds(item.cut)
         fun m(p: Pt): Offset = Offset(ox + ((p.x - b.minX + px[i]) * s).toFloat(), oy + ((p.y - b.minY + py[i]) * s).toFloat())
-        val cutPath = polyPath(item.cut.map { q -> m(q) })
-        val sewPath = polyPath(item.sew.map { q -> m(q) })
-        drawPath(cutPath, base.copy(alpha = 0.35f))
-        drawPath(cutPath, ink.copy(alpha = 0.7f), style = Stroke(width = 1.2f, pathEffect = dash))
-        drawPath(sewPath, ink, style = Stroke(width = 1.6f))
+        val cutPath = polyPath(item.cut.map { m(it) })
+        val sewPath = polyPath(item.sew.map { m(it) })
+        drawPath(cutPath, Brush.verticalGradient(listOf(lighten(base, 0.20f), shade(base, 0.88f)), cutPath.getBounds().top, cutPath.getBounds().bottom))
+        // Textura muy tenue de papel/tela dentro de cada pieza.
+        clipPath(cutPath) {
+            val bounds = cutPath.getBounds()
+            var gy = bounds.top + 8f
+            while (gy < bounds.bottom) {
+                drawLine(ink.copy(alpha = 0.045f), Offset(bounds.left, gy), Offset(bounds.right, gy), strokeWidth = 0.55f)
+                gy += 8f
+            }
+        }
+        drawPath(cutPath, cutInk, style = Stroke(width = 1.65f, pathEffect = dash))
+        drawPath(sewPath, seamInk, style = Stroke(width = 1.45f))
+        // Piquetes de montaje, visibles en el borde de corte.
+        for (nt in item.p.notches) {
+            val q = m(item.p.notchPoint(nt))
+            drawCircle(Color(0xFFE05C4B), radius = 2.5f, center = q)
+            drawLine(Color(0xFFE05C4B), Offset(q.x - 4f, q.y - 5f), Offset(q.x + 4f, q.y + 5f), strokeWidth = 1.5f)
+        }
+        // Línea de hilo con doble punta.
         val g = item.p.grain
-        val ga = m(Pt(g.x1, g.y1))
-        val gb = m(Pt(g.x2, g.y2))
-        drawLine(Color(0xFF3B82F6), ga, gb, strokeWidth = 1.8f)
-        drawLine(Color(0xFF3B82F6), gb, Offset(gb.x - 4f, gb.y - 7f), strokeWidth = 1.8f)
-        drawLine(Color(0xFF3B82F6), gb, Offset(gb.x + 4f, gb.y - 7f), strokeWidth = 1.8f)
+        val ga = m(Pt(g.x1, g.y1)); val gb = m(Pt(g.x2, g.y2))
+        drawLine(Color(0xFF397FB5), ga, gb, strokeWidth = 2f)
+        val dx = gb.x - ga.x; val dy = gb.y - ga.y
+        val len = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(1f)
+        val ux = dx / len; val uy = dy / len; val nx = -uy; val ny = ux
+        drawLine(Color(0xFF397FB5), gb, Offset(gb.x - ux * 8f + nx * 4f, gb.y - uy * 8f + ny * 4f), strokeWidth = 1.8f)
+        drawLine(Color(0xFF397FB5), gb, Offset(gb.x - ux * 8f - nx * 4f, gb.y - uy * 8f - ny * 4f), strokeWidth = 1.8f)
+        for (mark in item.p.marks) {
+            val q = m(Pt(mark.x, mark.y))
+            drawCircle(Color(0xFFCE8C42), radius = 3.2f, center = q)
+            if (mark.label.isNotBlank()) label(mark.label, q.x + 6f, q.y - 5f, ink, 8f, false)
+        }
         val cx = ox + ((b.w / 2.0 + px[i]) * s).toFloat()
         val cy = oy + ((b.h / 2.0 + py[i]) * s).toFloat()
-        val fold = if (item.p.onFold) " · AL DOBLEZ" else ""
-        label(item.p.name + " x" + item.p.cutQty + fold, cx, cy, ink, 11f, true)
+        val fold = if (item.p.onFold) " · DOBLEZ" else ""
+        label(item.p.name.uppercase(), cx, cy, ink, 10.5f, true)
+        label("CORTAR ${item.p.cutQty}$fold", cx, cy + 13f, ink.copy(alpha = 0.78f), 8f, true)
     }
+    // Leyenda técnica compacta.
+    val ly = size.height - 12f
+    drawLine(cutInk, Offset(12f, ly - 4f), Offset(38f, ly - 4f), strokeWidth = 1.5f, pathEffect = dash)
+    label("CORTE", 43f, ly, ink, 8f, false)
+    drawLine(seamInk, Offset(94f, ly - 4f), Offset(120f, ly - 4f), strokeWidth = 1.5f)
+    label("COSTURA", 125f, ly, ink, 8f, false)
+    drawLine(Color(0xFF397FB5), Offset(194f, ly - 4f), Offset(220f, ly - 4f), strokeWidth = 1.7f)
+    label("HILO", 225f, ly, ink, 8f, false)
+    drawCircle(Color(0xFFE05C4B), 2.5f, Offset(278f, ly - 4f))
+    label("PIQUETE", 285f, ly, ink, 8f, false)
 }

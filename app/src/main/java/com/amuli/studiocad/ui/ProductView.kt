@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.unit.Dp
 import com.amuli.studiocad.cad.PatternPiece
 import com.amuli.studiocad.cad.Pt
@@ -48,7 +49,8 @@ private class ProductData(
     val placketW: Double,
     val pocket: PocketStyle?,
     val hemBandH: Double,
-    val color: Color
+    val color: Color,
+    val fabricId: String
 )
 
 private fun pvShade(c: Color, f: Float): Color =
@@ -116,7 +118,7 @@ private fun buildProduct(store: AppStore, back: Boolean): ProductData? {
     val col = Color(store.fabric().color and 0xFFFFFFFFL)
     return ProductData(
         back, bodyPolys, neckW, depth, hw, lenF, ay, t.sleeve, t.cuff, t.collar, collarH,
-        t.placket, placketLen, placketW, pocket, hemBand, col
+        t.placket, placketLen, placketW, pocket, hemBand, col, store.fabric().id
     )
 }
 
@@ -134,14 +136,52 @@ private fun pathOf(v: PV, pts: List<Pt>): Path {
     return p
 }
 
-private fun DrawScope.fillFabric(path: Path, base: Color, topLight: Float, botShade: Float, hl: Float) {
+private fun DrawScope.fillFabric(path: Path, base: Color, topLight: Float, botShade: Float, hl: Float, fabricId: String = "cotton") {
     val b = path.getBounds()
     if (b.bottom - b.top < 1f || b.right - b.left < 1f) return
     drawPath(path, Brush.verticalGradient(listOf(pvLight(base, topLight), pvShade(base, botShade)), b.top, b.bottom))
-    drawPath(
-        path,
-        Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = hl), Color.Transparent), b.left, b.right)
-    )
+    drawPath(path, Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = hl), Color.Transparent), b.left, b.right))
+    // Microestructura textil recortada al contorno: punto, sarga denim o tejido plano.
+    clipPath(path) {
+        val step = 5.5f
+        val ink = Color.Black.copy(alpha = 0.055f)
+        val shine = Color.White.copy(alpha = 0.075f)
+        if (fabricId.contains("denim", true) || fabricId.contains("jean", true)) {
+            var x = b.left - b.height
+            while (x < b.right) {
+                drawLine(ink, Offset(x, b.bottom), Offset(x + b.height, b.top), strokeWidth = 0.65f)
+                x += step * 1.7f
+            }
+        } else {
+            var x = b.left
+            while (x < b.right) {
+                drawLine(ink, Offset(x, b.top), Offset(x, b.bottom), strokeWidth = 0.45f)
+                x += step
+            }
+            var y = b.top
+            while (y < b.bottom) {
+                drawLine(shine, Offset(b.left, y), Offset(b.right, y), strokeWidth = 0.45f)
+                y += step
+            }
+        }
+    }
+}
+
+private fun DrawScope.productTopstitch(v: PV, pts: List<Pt>, color: Color, spacing: Float = 5f) {
+    if (pts.size < 2) return
+    val path = Path()
+    var first = true
+    for (pt in pts) {
+        val o = v.o(pt.x, pt.y)
+        if (first) { path.moveTo(o.x, o.y); first = false } else path.lineTo(o.x, o.y)
+    }
+    drawPath(path, Color.Black.copy(alpha = 0.22f), style = Stroke(width = 2.1f, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+    drawPath(path, color, style = Stroke(width = 1.05f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(spacing, spacing * 0.72f), 0f), cap = androidx.compose.ui.graphics.StrokeCap.Round))
+    for (pt in pts.filterIndexed { i, _ -> i % 3 == 0 }) {
+        val o = v.o(pt.x, pt.y)
+        drawCircle(Color.Black.copy(alpha = 0.17f), 1.0f, o)
+        drawCircle(Color.White.copy(alpha = 0.42f), 0.45f, Offset(o.x - 0.35f, o.y - 0.35f))
+    }
 }
 
 private fun DrawScope.line(v: PV, pts: List<Pt>, col: Color, w: Float, dashed: Boolean = false) {
@@ -280,6 +320,28 @@ private fun DrawScope.drawProduct(d: ProductData, dark: Boolean) {
         bp,
         Brush.verticalGradient(listOf(pvLight(base, 0.16f), pvShade(base, 0.96f), pvShade(base, 0.76f)), bb.top, bb.bottom)
     )
+    // Grano fino de la tela y relieve superficial.
+    clipPath(bp) {
+        val textureStep = if (d.fabricId.contains("denim", true) || d.fabricId.contains("jean", true)) 5.5f else 6f
+        if (d.fabricId.contains("denim", true) || d.fabricId.contains("jean", true)) {
+            var tx = bb.left - bb.height
+            while (tx < bb.right) {
+                drawLine(Color.Black.copy(alpha = 0.065f), Offset(tx, bb.bottom), Offset(tx + bb.height, bb.top), strokeWidth = 0.7f)
+                tx += textureStep * 1.7f
+            }
+        } else {
+            var tx = bb.left
+            while (tx < bb.right) {
+                drawLine(Color.Black.copy(alpha = 0.045f), Offset(tx, bb.top), Offset(tx, bb.bottom), strokeWidth = 0.55f)
+                tx += textureStep
+            }
+            var ty = bb.top
+            while (ty < bb.bottom) {
+                drawLine(Color.White.copy(alpha = 0.045f), Offset(bb.left, ty), Offset(bb.right, ty), strokeWidth = 0.45f)
+                ty += textureStep
+            }
+        }
+    }
     drawPath(
         bp,
         Brush.horizontalGradient(
@@ -323,7 +385,14 @@ private fun DrawScope.drawProduct(d: ProductData, dark: Boolean) {
             }
         }
     }
-    // arrugas suaves de la tela
+    // Pespuntes visibles y paralelos a la costura: hombro, sisa y costados.
+    for (side in listOf(1.0, -1.0)) {
+        val shoulderSeam = cubicPts(nw * side, 10.0, nw * 1.35 * side, 18.0, shoulder.x * side * 0.72, shoulder.y * 0.68, shoulder.x * side, shoulder.y, 18)
+        productTopstitch(v, shoulderSeam, trim, 4.5f)
+        val sideSeam = cubicPts(cw * side, ay + 12.0, (cw + 12.0) * side, lenF * 0.48, (d.hw - 8.0) * side, lenF * 0.78, (d.hw - 5.0) * side, lenF - 26.0, 18)
+        productTopstitch(v, sideSeam, trim, 4.8f)
+    }
+    // Arrugas suaves de la tela con luces y sombras opuestas para simular volumen.
     for (k in 0 until 9) {
         val y = d.lenF * 0.48 + k * d.lenF * 0.04
         val pts = ArrayList<Pt>()
@@ -410,7 +479,8 @@ private fun DrawScope.drawProduct(d: ProductData, dark: Boolean) {
     }
     // pespunte del bajo
     val sy = d.lenF - d.hemBandH - 24.0
-    line(v, listOf(Pt(-d.hw + 8.0, sy), Pt(d.hw + 8.0, sy)), pvShade(base, 0.62f), 1.6f, true)
+    productTopstitch(v, listOf(Pt(-d.hw + 8.0, sy), Pt(d.hw + 8.0, sy)), trim, 5f)
+    productTopstitch(v, listOf(Pt(-d.hw + 12.0, sy - 7.0), Pt(d.hw - 12.0, sy - 7.0)), pvShade(base, 0.72f), 5f)
     label(if (d.back) "Espalda" else "Frente", 24f, 34f, if (dark) Color(0xFFD0D2D8) else Color(0xFF3B3D44), 24f, false)
 }
 
