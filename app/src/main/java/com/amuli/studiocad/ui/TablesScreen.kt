@@ -40,6 +40,7 @@ fun TablesScreen(store: AppStore) {
     Column(modifier = Modifier.fillMaxSize()) {
     if (showFig) {
         val mmSel = t.get(store.size, selKey)
+        Mannequin3DPanel(store)
         MeasureFigure(
             row = t.row(store.size),
             sel = selKey,

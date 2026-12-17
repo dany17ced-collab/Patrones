@@ -68,6 +68,16 @@ class Mannequin3DView(context: Context) : GLSurfaceView(context) {
         requestRender()
     }
 
+    fun rotateBy(deg: Float) {
+        mannequinRenderer.orbit(deg, 0f)
+        requestRender()
+    }
+
+    fun zoomBy(factor: Float) {
+        mannequinRenderer.zoomBy(factor)
+        requestRender()
+    }
+
     fun resetCamera() {
         queueEvent { mannequinRenderer.resetCamera() }
         requestRender()
@@ -83,6 +93,7 @@ class Mannequin3DView(context: Context) : GLSurfaceView(context) {
         scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
                 previousX = event.x
                 previousY = event.y
                 return true
@@ -175,7 +186,9 @@ private class Mannequin3DRenderer(private val context: Context) : GLSurfaceView.
             attribute vec3 aNormal;
             varying vec3 vNormal;
             varying vec3 vWorldPosition;
+            varying float vTone;
             void main() {
+                vTone = length(aNormal);
                 vec4 world = uModel * vec4(aPosition, 1.0);
                 vWorldPosition = world.xyz;
                 vNormal = normalize(mat3(uModel) * aNormal);
@@ -186,6 +199,7 @@ private class Mannequin3DRenderer(private val context: Context) : GLSurfaceView.
             precision mediump float;
             varying vec3 vNormal;
             varying vec3 vWorldPosition;
+            varying float vTone;
             void main() {
                 vec3 n = normalize(vNormal);
                 vec3 lightKey = normalize(vec3(-0.48, 0.82, 0.66));
@@ -204,6 +218,8 @@ private class Mannequin3DRenderer(private val context: Context) : GLSurfaceView.
                 vec3 highlights = vec3(1.00, 0.97, 0.91) * (specKey + specFill + rim);
                 vec3 color = ambient + diffuse + highlights;
                 color = pow(max(color, vec3(0.0)), vec3(0.94));
+                if (vTone < 0.6) color *= vec3(0.28, 0.36, 0.55);
+                else if (vTone < 0.85) color *= vec3(1.08, 1.08, 1.1);
                 gl_FragColor = vec4(color, 1.0);
             }
         """.trimIndent()

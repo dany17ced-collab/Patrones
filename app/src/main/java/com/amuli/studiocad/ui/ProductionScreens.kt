@@ -120,6 +120,7 @@ fun FinishedGarmentScreen(store: AppStore) {
     val body = remember(table, store.size) { BodyModel(table.row(store.size)) }
     val background = if (store.dark) Color(0xFF101827) else Color(0xFFF2EEE6)
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(12.dp)) {
+        Mannequin3DPanel(store)
         SectionCard("Prenda terminada · visualización de confección") {
             Text("${garment.name} · talla ${store.size} · ${fabric.name}", fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary)
             ChipRow { for (s in table.sizes) Chip("T$s", s == store.size) { store.updateSize(s) } }

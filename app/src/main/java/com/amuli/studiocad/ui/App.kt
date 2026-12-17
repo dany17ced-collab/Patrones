@@ -38,7 +38,7 @@ import com.amuli.studiocad.model.AppStore
 import com.amuli.studiocad.ui.theme.AppTheme
 
 /** Destinos reales de los accesos principales del estudio. */
-enum class Screen { HOME, TABLES, FABRICS, DESIGN, EDITOR, SKETCH, MANNEQUIN, NESTING, STITCHES, FINISHED }
+enum class Screen { HOME, TABLES, FABRICS, DESIGN, EDITOR, SKETCH, MANNEQUIN, NESTING, STITCHES, FINISHED, WORKSHOP }
 
 @Composable
 fun AmuliApp(store: AppStore, crash: String? = null, onCrashShown: () -> Unit = {}) {
@@ -48,6 +48,8 @@ fun AmuliApp(store: AppStore, crash: String? = null, onCrashShown: () -> Unit = 
         val context = LocalContext.current
         var screen by remember { mutableStateOf(Screen.MANNEQUIN) }
         var editing by remember { mutableStateOf<PatternPiece?>(null) }
+        var projects by remember { mutableStateOf(false) }
+        var help by remember { mutableStateOf(false) }
         val go: (Screen) -> Unit = { screen = it }
 
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -57,12 +59,12 @@ fun AmuliApp(store: AppStore, crash: String? = null, onCrashShown: () -> Unit = 
                         .statusBarsPadding().padding(horizontal = 14.dp, vertical = 9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("◉", fontWeight = FontWeight.Bold, fontSize = 31.sp, color = MaterialTheme.colorScheme.primary)
+                    Text("◬", fontWeight = FontWeight.Bold, fontSize = 36.sp, color = Oro)
                     Column(modifier = Modifier.weight(1f).padding(start = 9.dp)) {
                         Text("AMULÍ", fontWeight = FontWeight.Bold, fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurface, letterSpacing = 2.sp)
                         Text("STUDIO CAD  ·  Diseño • Patronaje • Confección", fontSize = 9.sp, color = MaterialTheme.colorScheme.secondary)
                     }
-                    HeaderAction("⌂", "Inicio") { go(Screen.HOME) }
+                    HeaderAction("⌂", "Inicio") { go(Screen.MANNEQUIN) }
                     HeaderAction("▣", "Guardar") { store.save() }
                     HeaderAction("↗", "Compartir") {
                         val summary = "AMULÍ Studio CAD\nPrenda: ${store.garment.name}\nTalla: ${store.size}\nTela: ${store.fabric().name}"
@@ -103,7 +105,8 @@ fun AmuliApp(store: AppStore, crash: String? = null, onCrashShown: () -> Unit = 
                             else screen = Screen.DESIGN
                         }
                         Screen.SKETCH -> SketchScreen(store, onCancel = { screen = Screen.DESIGN }, onCreated = { p -> editing = p; screen = Screen.EDITOR })
-                        Screen.MANNEQUIN -> MannequinScreen(store, go)
+                        Screen.MANNEQUIN -> StudioScreen(store, go)
+                        Screen.WORKSHOP -> MannequinScreen(store, go)
                         Screen.NESTING -> NestingScreen(store)
                         Screen.STITCHES -> StitchCatalogScreen(store)
                         Screen.FINISHED -> FinishedGarmentScreen(store)
@@ -111,21 +114,23 @@ fun AmuliApp(store: AppStore, crash: String? = null, onCrashShown: () -> Unit = 
                 }
 
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    val items = listOf(
-                        Triple(Screen.MANNEQUIN, "♟", "Estudio"),
-                        Triple(Screen.TABLES, "📐", "Medidas"),
-                        Triple(Screen.DESIGN, "✂", "Moldes"),
-                        Triple(Screen.FABRICS, "🧵", "Telas"),
-                        Triple(Screen.NESTING, "▦", "Acomodo")
-                    )
-                    items.forEach { item ->
-                        val selected = screen == item.first || (item.first == Screen.DESIGN && (screen == Screen.EDITOR || screen == Screen.SKETCH))
-                        NavigationBarItem(selected = selected, onClick = { go(item.first) },
-                            icon = { Text(item.second, fontSize = 18.sp) }, label = { Text(item.third, fontSize = 9.sp) })
+                    listOf("⌂" to "Inicio", "🗀" to "Proyectos", "⤓" to "Exportar", "📖" to "Ayuda").forEach { (icon, label) ->
+                        val sel = (label == "Inicio" && screen == Screen.MANNEQUIN) || (label == "Exportar" && screen == Screen.NESTING)
+                        NavigationBarItem(selected = sel, onClick = {
+                            when (label) {
+                                "Inicio" -> go(Screen.MANNEQUIN)
+                                "Proyectos" -> projects = true
+                                "Exportar" -> go(Screen.NESTING)
+                                else -> help = true
+                            }
+                        }, icon = { Text(icon, fontSize = 20.sp) }, label = { Text(label, fontSize = 10.sp) })
                     }
                 }
             }
         }
+        if (projects) ProjectsDialog(store) { projects = false }
+        if (help) AlertDialog(onDismissRequest = { help = false }, confirmButton = { TextButton({ help = false }) { Text("Entendido") } },
+            title = { Text("Ayuda") }, text = { Text("1. Elige género, talla, prenda, tela y color en Inicio.\n2. Toca Molde, Puntada o Prenda para abrir cada pantalla.\n3. Exporta desde Acomodo.\n4. Guarda tus diseños en Proyectos.") })
 
         val ct = crashText
         if (ct != null) {
