@@ -252,11 +252,12 @@ private class Mannequin3DRenderer(private val context: Context) : GLSurfaceView.
         }
         val current = mesh ?: return
         Matrix.setIdentityM(model, 0)
-        Matrix.translateM(model, 0, 0f, -current.height * 0.5f, 0f)
         Matrix.rotateM(model, 0, rotationX, 1f, 0f, 0f)
         Matrix.rotateM(model, 0, rotationY, 0f, 1f, 0f)
         val modelScale = 1.48f / current.height * zoom
         Matrix.scaleM(model, 0, modelScale, modelScale, modelScale)
+        // centrar en unidades del modelo (después de escalar)
+        Matrix.translateM(model, 0, 0f, -current.height * 0.5f, 0f)
         Matrix.multiplyMM(viewModel, 0, view, 0, model, 0)
         Matrix.multiplyMM(mvp, 0, projection, 0, viewModel, 0)
 

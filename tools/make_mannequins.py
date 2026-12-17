@@ -55,6 +55,7 @@ for gen,g in (("nino","male"),("nina","female")):
         dressed=[cloth(p) for p in v]
         for _ in range(10):  # alisa la ropa
             v=[[sum(v[j][k] for j in near[i])/len(near[i]) for k in range(3)] if dressed[i] and near[i] else v[i] for i in range(len(v))]
+        v=[[c*1.22/H for c in p] for p in v]; H=1.22
         n=normals(v)
         v=[[v[i][k]+(n[i][k]*0.009*H if dressed[i] else 0) for k in range(3)] for i in range(len(v))]
         with open("app/src/main/assets/mannequin3d/%s_talla_%d.obj"%(gen,size),"w") as o:

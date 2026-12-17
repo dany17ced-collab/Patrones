@@ -114,7 +114,7 @@ fun AmuliApp(store: AppStore, crash: String? = null, onCrashShown: () -> Unit = 
                 }
 
                 NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                    listOf("⌂" to "Inicio", "🗀" to "Proyectos", "⤓" to "Exportar", "📖" to "Ayuda").forEach { (icon, label) ->
+                    listOf("⌂" to "Inicio", "📁" to "Proyectos", "⤓" to "Exportar", "📖" to "Ayuda").forEach { (icon, label) ->
                         val sel = (label == "Inicio" && screen == Screen.MANNEQUIN) || (label == "Exportar" && screen == Screen.NESTING)
                         NavigationBarItem(selected = sel, onClick = {
                             when (label) {
