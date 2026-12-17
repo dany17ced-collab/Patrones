@@ -1,7 +1,9 @@
 package com.amuli.studiocad.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,7 +66,7 @@ private fun MachinePicker(current: Machine, enabled: Boolean, onPick: (Machine) 
 }
 
 @Composable
-fun MannequinScreen(store: AppStore) {
+private fun MannequinWorkspaceScreen(store: AppStore, gender: String, onBack: () -> Unit) {
     var view by remember { mutableStateOf(BodyView.FRONT) }
     var finished by remember { mutableStateOf(true) }
     var partSel by remember { mutableStateOf(0) }
@@ -99,8 +101,12 @@ fun MannequinScreen(store: AppStore) {
             .verticalScroll(rememberScrollState())
             .padding(12.dp)
     ) {
-        // Visor anatómico 3D real (malla OBJ independiente por sexo y talla).
-        Mannequin3DPanel(store)
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            GhostButton("‹ Todos los maniquíes", onBack)
+            Text("  ${if (gender == "nino") "NIÑO" else "NIÑA"} · DISEÑO INDIVIDUAL", fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary)
+        }
+        // Visor anatómico 3D de la selección individual.
+        Mannequin3DPanel(store, initialGender = gender, showGenderSelector = false)
 
         SectionCard("Vista de confección · " + g.name) {
             ChipRow { for (v in BodyView.values()) Chip(v.label, view == v) { view = v } }
@@ -202,6 +208,104 @@ fun MannequinScreen(store: AppStore) {
                     Text("  Botonera: " + info.buttonYs.size + " botones", fontSize = 13.sp)
                 }
             }
+        }
+    }
+}
+
+
+/** Pantalla de entrada del estudio: ambos avatares y acceso a la vista individual. */
+@Composable
+fun MannequinScreen(store: AppStore, go: (Screen) -> Unit = {}) {
+    var selectedGender by remember { mutableStateOf<String?>(null) }
+    var previewSize by remember { mutableStateOf(if (store.size in listOf("2", "4", "6", "8", "10", "12", "14", "16")) store.size else "8") }
+    if (selectedGender != null) {
+        MannequinWorkspaceScreen(store, selectedGender!!) { selectedGender = null }
+        return
+    }
+
+    val childSizes = listOf("2", "4", "6", "8", "10", "12", "14", "16")
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp)
+    ) {
+        SectionCard("AMULÍ STUDIO CAD  ·  DISEÑO INFANTIL") {
+            Text("Diseña · Patrona · Visualiza · Confecciona", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            SpacerH(6)
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                PrimaryButton("♟ Vista conjunta", { previewSize = if (store.size in childSizes) store.size else "8" }, Modifier.weight(1f))
+                GhostButton("Moldes", { go(Screen.DESIGN) }, Modifier.weight(1f))
+                GhostButton("Diseño", { go(Screen.DESIGN) }, Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
+                GhostButton("Telas", { go(Screen.FABRICS) }, Modifier.weight(1f))
+                GhostButton("Puntadas", { go(Screen.STITCHES) }, Modifier.weight(1f))
+                GhostButton("Prenda final", { go(Screen.FINISHED) }, Modifier.weight(1f))
+            }
+        }
+
+        SectionCard("Maniquíes infantiles · vista conjunta") {
+            Text("Selecciona un maniquí para abrir su espacio de trabajo individual.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                androidx.compose.material3.Card(
+                    modifier = Modifier.weight(1f).clickable { selectedGender = "nino" },
+                    colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(7.dp)) {
+                        Text("NIÑO", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.secondary, fontSize = 13.sp)
+                        Mannequin3DPreview(store, "nino", previewSize, Modifier.fillMaxWidth().height(225.dp))
+                        PrimaryButton("Abrir niño  →", { selectedGender = "nino" }, Modifier.fillMaxWidth())
+                    }
+                }
+                androidx.compose.material3.Card(
+                    modifier = Modifier.weight(1f).clickable { selectedGender = "nina" },
+                    colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                    shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(7.dp)) {
+                        Text("NIÑA", fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MaterialTheme.colorScheme.secondary, fontSize = 13.sp)
+                        Mannequin3DPreview(store, "nina", previewSize, Modifier.fillMaxWidth().height(225.dp))
+                        PrimaryButton("Abrir niña  →", { selectedGender = "nina" }, Modifier.fillMaxWidth())
+                    }
+                }
+            }
+            SpacerH(8)
+            Text("Talla de visualización", fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, fontSize = 12.sp)
+            ChipRow {
+                childSizes.forEach { size ->
+                    Chip("$size", previewSize == size) {
+                        previewSize = size
+                        store.updateSize(size)
+                    }
+                }
+            }
+            Text("Arrastra cada modelo para girarlo y pellizca para acercar o alejar.", fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        SectionCard("Herramientas del estudio") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                ModuleShortcut("✂", "Moldes", "Patronaje y escalado", Modifier.weight(1f)) { go(Screen.DESIGN) }
+                ModuleShortcut("🧵", "Telas", "Materiales y encogimiento", Modifier.weight(1f)) { go(Screen.FABRICS) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                ModuleShortcut("📐", "Medidas", "Tablas infantiles", Modifier.weight(1f)) { go(Screen.TABLES) }
+                ModuleShortcut("🧩", "Anidado", "Acomodo de piezas", Modifier.weight(1f)) { go(Screen.NESTING) }
+            }
+            Text("Las fichas de máquinas, puntadas, vista de producto y moldes técnicos siguen disponibles en el espacio individual y en sus módulos actuales.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun ModuleShortcut(icon: String, title: String, description: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    androidx.compose.material3.Card(
+        modifier = modifier.clickable { onClick() },
+        colors = androidx.compose.material3.CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Text(icon, fontSize = 20.sp)
+            Text(title, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 13.sp)
+            Text(description, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

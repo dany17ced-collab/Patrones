@@ -59,6 +59,90 @@ private fun pvShade(c: Color, f: Float): Color =
 private fun pvLight(c: Color, t: Float): Color =
     Color(c.red + (1f - c.red) * t, c.green + (1f - c.green) * t, c.blue + (1f - c.blue) * t, c.alpha)
 
+/** Trama textil diferenciada por familia de tejido, recortada al contorno de la pieza. */
+private fun DrawScope.drawTextileTexture(bounds: androidx.compose.ui.geometry.Rect, fabricId: String) {
+    val left = bounds.left; val right = bounds.right
+    val top = bounds.top; val bottom = bounds.bottom
+    val darkFiber = Color.Black.copy(alpha = 0.060f)
+    val lightFiber = Color.White.copy(alpha = 0.085f)
+    when {
+        fabricId.contains("denim", true) || fabricId.contains("jean", true) ||
+            fabricId.contains("drill", true) || fabricId.contains("gabardina", true) -> {
+            var x = left - (bottom - top)
+            while (x < right) {
+                drawLine(darkFiber, Offset(x, bottom), Offset(x + bottom - top, top), strokeWidth = 0.8f)
+                drawLine(lightFiber, Offset(x + 2.0f, bottom), Offset(x + bottom - top + 2.0f, top), strokeWidth = 0.35f)
+                x += 7.5f
+            }
+        }
+        fabricId.contains("rib", true) -> {
+            var x = left
+            while (x < right) {
+                drawLine(darkFiber, Offset(x, top), Offset(x, bottom), strokeWidth = 1.0f)
+                drawLine(lightFiber, Offset(x + 1.6f, top), Offset(x + 1.6f, bottom), strokeWidth = 0.75f)
+                x += 4.2f
+            }
+        }
+        fabricId.contains("pique", true) -> {
+            var y = top - 5f
+            var row = 0
+            while (y < bottom + 5f) {
+                var x = left - 5f + if (row % 2 == 0) 0f else 4f
+                while (x < right + 5f) {
+                    drawLine(darkFiber, Offset(x, y + 2f), Offset(x + 3f, y + 5f), strokeWidth = 0.8f)
+                    drawLine(lightFiber, Offset(x + 3f, y + 5f), Offset(x + 6f, y + 2f), strokeWidth = 0.7f)
+                    x += 8f
+                }
+                y += 7f; row++
+            }
+        }
+        fabricId.contains("fran", true) || fabricId.contains("polar", true) || fabricId.contains("gamuza", true) -> {
+            var y = top + 2f
+            var row = 0
+            while (y < bottom) {
+                var x = left + if (row % 2 == 0) 1f else 3.5f
+                while (x < right) {
+                    drawCircle(darkFiber, radius = 0.75f, center = Offset(x, y))
+                    drawCircle(lightFiber, radius = 0.45f, center = Offset(x - 0.45f, y - 0.45f))
+                    x += 5.5f
+                }
+                y += 5.5f; row++
+            }
+        }
+        fabricId.contains("lino", true) || fabricId.contains("popelina", true) ||
+            fabricId.contains("oxford", true) || fabricId.contains("taslan", true) -> {
+            var x = left
+            while (x < right) { drawLine(darkFiber, Offset(x, top), Offset(x, bottom), strokeWidth = 0.55f); x += 5.2f }
+            var y = top
+            while (y < bottom) { drawLine(lightFiber, Offset(left, y), Offset(right, y), strokeWidth = 0.55f); y += 5.2f }
+        }
+        else -> {
+            // Jersey, interlock y French Terry: micro-malla de punto con relieve suave.
+            var x = left
+            while (x < right) {
+                drawLine(darkFiber, Offset(x, top), Offset(x, bottom), strokeWidth = 0.42f)
+                x += 5.8f
+            }
+            var y = top
+            while (y < bottom) {
+                drawLine(lightFiber, Offset(left, y), Offset(right, y), strokeWidth = 0.42f)
+                y += 5.8f
+            }
+            if (fabricId.startsWith("ft", true) || fabricId.contains("terry", true)) {
+                var yy = top + 3f
+                while (yy < bottom) {
+                    var xx = left + 3f
+                    while (xx < right) {
+                        drawCircle(darkFiber.copy(alpha = 0.045f), radius = 0.7f, center = Offset(xx, yy))
+                        xx += 7f
+                    }
+                    yy += 7f
+                }
+            }
+        }
+    }
+}
+
 private fun cubicPts(
     x0: Double, y0: Double, x1: Double, y1: Double, x2: Double, y2: Double, x3: Double, y3: Double, n: Int
 ): List<Pt> {
@@ -141,30 +225,7 @@ private fun DrawScope.fillFabric(path: Path, base: Color, topLight: Float, botSh
     if (b.bottom - b.top < 1f || b.right - b.left < 1f) return
     drawPath(path, Brush.verticalGradient(listOf(pvLight(base, topLight), pvShade(base, botShade)), b.top, b.bottom))
     drawPath(path, Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = hl), Color.Transparent), b.left, b.right))
-    // Microestructura textil recortada al contorno: punto, sarga denim o tejido plano.
-    clipPath(path) {
-        val step = 5.5f
-        val ink = Color.Black.copy(alpha = 0.055f)
-        val shine = Color.White.copy(alpha = 0.075f)
-        if (fabricId.contains("denim", true) || fabricId.contains("jean", true)) {
-            var x = b.left - b.height
-            while (x < b.right) {
-                drawLine(ink, Offset(x, b.bottom), Offset(x + b.height, b.top), strokeWidth = 0.65f)
-                x += step * 1.7f
-            }
-        } else {
-            var x = b.left
-            while (x < b.right) {
-                drawLine(ink, Offset(x, b.top), Offset(x, b.bottom), strokeWidth = 0.45f)
-                x += step
-            }
-            var y = b.top
-            while (y < b.bottom) {
-                drawLine(shine, Offset(b.left, y), Offset(b.right, y), strokeWidth = 0.45f)
-                y += step
-            }
-        }
-    }
+    clipPath(path) { drawTextileTexture(b, fabricId) }
 }
 
 private fun DrawScope.productTopstitch(v: PV, pts: List<Pt>, color: Color, spacing: Float = 5f) {
@@ -320,28 +381,8 @@ private fun DrawScope.drawProduct(d: ProductData, dark: Boolean) {
         bp,
         Brush.verticalGradient(listOf(pvLight(base, 0.16f), pvShade(base, 0.96f), pvShade(base, 0.76f)), bb.top, bb.bottom)
     )
-    // Grano fino de la tela y relieve superficial.
-    clipPath(bp) {
-        val textureStep = if (d.fabricId.contains("denim", true) || d.fabricId.contains("jean", true)) 5.5f else 6f
-        if (d.fabricId.contains("denim", true) || d.fabricId.contains("jean", true)) {
-            var tx = bb.left - bb.height
-            while (tx < bb.right) {
-                drawLine(Color.Black.copy(alpha = 0.065f), Offset(tx, bb.bottom), Offset(tx + bb.height, bb.top), strokeWidth = 0.7f)
-                tx += textureStep * 1.7f
-            }
-        } else {
-            var tx = bb.left
-            while (tx < bb.right) {
-                drawLine(Color.Black.copy(alpha = 0.045f), Offset(tx, bb.top), Offset(tx, bb.bottom), strokeWidth = 0.55f)
-                tx += textureStep
-            }
-            var ty = bb.top
-            while (ty < bb.bottom) {
-                drawLine(Color.White.copy(alpha = 0.045f), Offset(bb.left, ty), Offset(bb.right, ty), strokeWidth = 0.45f)
-                ty += textureStep
-            }
-        }
-    }
+    // Trama diferenciada: denim/sarga, rib, piqué, franela, tejido plano y punto.
+    clipPath(bp) { drawTextileTexture(bb, d.fabricId) }
     drawPath(
         bp,
         Brush.horizontalGradient(

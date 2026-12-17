@@ -213,7 +213,7 @@ fun GradeDialog(store: AppStore, piece: PatternPiece, onDismiss: () -> Unit) {
 private fun max1(v: Double): Double = if (v < 1.0) 1.0 else v
 
 @Composable
-fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch: () -> Unit) {
+fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch: () -> Unit, openMeasures: () -> Unit = {}) {
     var season by remember { mutableStateOf<Season?>(null) }
     var group by remember { mutableStateOf<GarmentGroup?>(null) }
     val g = store.garment
@@ -257,7 +257,13 @@ fun DesignScreen(store: AppStore, openEditor: (PatternPiece) -> Unit, openSketch
             .verticalScroll(rememberScrollState())
             .padding(12.dp)
     ) {
-        SectionCard("Catálogo de prendas") {
+        SectionCard("Catálogo de prendas · diseño y patronaje") {
+            Text("Selecciona una base de prenda. Las medidas, el tejido y la talla seleccionada alimentan la generación paramétrica de sus piezas.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            ChipRow {
+                PrimaryButton("📐 Medidas y escalas", { openMeasures() })
+                SpacerW(6)
+                GhostButton("Guardar proyecto", { store.save() })
+            }
             ChipRow {
                 Chip("Todas", season == null) { season = null }
                 for (s in Season.values()) Chip(s.label, season == s) { season = s }

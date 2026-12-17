@@ -1,12 +1,12 @@
 AMULI STUDIO CAD - MANIQUIES INFANTILES 3D
 
-Archivos incluidos:
-- nino_talla_2.obj ... nino_talla_16.obj
-- nina_talla_2.obj ... nina_talla_16.obj
+16 mallas OBJ independientes: niño/niña, tallas 2,4,6,8,10,12,14,16.
+Las versiones GLB PBR de referencia están en documentation/3d_models/glb/.
+Unidades: metros. Eje vertical: Y. Frente: +Z.
+Mallas suavizadas con normales por vértice; figura neutra de ajuste y anatomía infantil simplificada.
+Alturas base según progresión de la tabla infantil de la aplicación: 92 cm a 162 cm.
 
-Formato OBJ triangulado, unidades en metros, coordenadas Y hacia arriba.
-Cada archivo es una malla independiente de maniquí infantil neutro.
-Las proporciones se derivan de la tabla infantil predeterminada de Models.kt.
-
-El visor Android usa OpenGL ES 2.0 y carga estos archivos desde assets/mannequin3d.
-Los OBJ pueden abrirse también en Blender y otros programas 3D.
+LIMITACIONES:
+- No son escaneos corporales ni medidas antropométricas certificadas.
+- Las medidas personalizadas aún no regeneran la malla automáticamente.
+- No incluyen simulación física de tela, costuras o colisiones.

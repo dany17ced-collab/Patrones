@@ -73,6 +73,12 @@ class Mannequin3DView(context: Context) : GLSurfaceView(context) {
         requestRender()
     }
 
+    /** Presets: 0 frente, 1 perfil, 2 espalda. */
+    fun setPreset(preset: Int) {
+        queueEvent { mannequinRenderer.setPreset(preset) }
+        requestRender()
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         scaleDetector.onTouchEvent(event)
         when (event.actionMasked) {
@@ -135,11 +141,11 @@ private class Mannequin3DRenderer(private val context: Context) : GLSurfaceView.
 
     fun orbit(dx: Float, dy: Float) {
         rotationY = (rotationY + dx) % 360f
-        rotationX = (rotationX + dy).coerceIn(-22f, 22f)
+        rotationX = (rotationX + dy).coerceIn(-70f, 70f)
     }
 
     fun zoomBy(factor: Float) {
-        zoom = (zoom * factor).coerceIn(0.72f, 1.65f)
+        zoom = (zoom * factor).coerceIn(0.55f, 2.15f)
     }
 
     fun resetCamera() {
@@ -148,8 +154,17 @@ private class Mannequin3DRenderer(private val context: Context) : GLSurfaceView.
         zoom = 1f
     }
 
+    fun setPreset(preset: Int) {
+        rotationY = when (preset) {
+            1 -> 78f
+            2 -> 168f
+            else -> -12f
+        }
+        rotationX = 2f
+    }
+
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
-        GLES20.glClearColor(0.105f, 0.125f, 0.145f, 1f)
+        GLES20.glClearColor(0.075f, 0.085f, 0.105f, 1f)
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glEnable(GLES20.GL_CULL_FACE)
         GLES20.glCullFace(GLES20.GL_BACK)
@@ -173,13 +188,22 @@ private class Mannequin3DRenderer(private val context: Context) : GLSurfaceView.
             varying vec3 vWorldPosition;
             void main() {
                 vec3 n = normalize(vNormal);
-                vec3 lightDir = normalize(vec3(-0.38, 0.72, 0.58));
-                float diffuse = max(dot(n, lightDir), 0.0);
+                vec3 lightKey = normalize(vec3(-0.48, 0.82, 0.66));
+                vec3 lightFill = normalize(vec3(0.62, 0.24, -0.42));
                 vec3 viewDir = normalize(vec3(0.0, 0.0, 3.0) - vWorldPosition);
-                vec3 halfDir = normalize(lightDir + viewDir);
-                float specular = pow(max(dot(n, halfDir), 0.0), 28.0) * 0.10;
-                vec3 base = vec3(0.66, 0.68, 0.70);
-                vec3 color = base * (0.34 + diffuse * 0.68) + vec3(specular);
+                float keyDiffuse = max(dot(n, lightKey), 0.0);
+                float fillDiffuse = max(dot(n, lightFill), 0.0);
+                vec3 halfKey = normalize(lightKey + viewDir);
+                vec3 halfFill = normalize(lightFill + viewDir);
+                float specKey = pow(max(dot(n, halfKey), 0.0), 42.0) * 0.16;
+                float specFill = pow(max(dot(n, halfFill), 0.0), 26.0) * 0.045;
+                float rim = pow(1.0 - max(dot(n, viewDir), 0.0), 2.2) * 0.10;
+                vec3 base = vec3(0.79, 0.75, 0.69);
+                vec3 ambient = base * 0.39;
+                vec3 diffuse = base * (keyDiffuse * 0.53 + fillDiffuse * 0.22);
+                vec3 highlights = vec3(1.00, 0.97, 0.91) * (specKey + specFill + rim);
+                vec3 color = ambient + diffuse + highlights;
+                color = pow(max(color, vec3(0.0)), vec3(0.94));
                 gl_FragColor = vec4(color, 1.0);
             }
         """.trimIndent()
@@ -321,14 +345,15 @@ private class Mannequin3DRenderer(private val context: Context) : GLSurfaceView.
 }
 
 @Composable
-fun Mannequin3DPanel(store: AppStore) {
+fun Mannequin3DPanel(store: AppStore, initialGender: String = "nino", showGenderSelector: Boolean = true) {
     val childTable = store.tables.firstOrNull { it.sizes.contains("2") && it.sizes.contains("16") }
         ?: Defaults.kidsTable()
-    var gender by remember { mutableStateOf("nino") }
+    var gender by remember(initialGender) { mutableStateOf(initialGender) }
     var selectedSize by remember { mutableStateOf(if (childTable.sizes.contains(store.size)) store.size else "8") }
     val safeSize = if (childTable.sizes.contains(selectedSize)) selectedSize else "8"
     val asset = "mannequin3d/${gender}_talla_${safeSize}.obj"
     var viewer by remember { mutableStateOf<Mannequin3DView?>(null) }
+    var cameraPreset by remember { mutableStateOf(0) }
     DisposableEffect(viewer) {
         val activeViewer = viewer
         onDispose { activeViewer?.onPause() }
@@ -336,15 +361,31 @@ fun Mannequin3DPanel(store: AppStore) {
 
     SectionCard("Maniquí infantil 3D · niño y niña") {
         Text(
-            "Modelo tridimensional real · arrastra para girar · pellizca para acercar o alejar",
+            "Maniquí de ajuste 3D · arrastra para orbitar · pellizca para zoom · giro horizontal completo",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            Chip("Niño", gender == "nino") { gender = "nino" }
-            Chip("Niña", gender == "nina") { gender = "nina" }
-            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
-            androidx.compose.material3.TextButton(onClick = { viewer?.resetCamera() }) { Text("Centrar") }
+        if (showGenderSelector) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Chip("Niño", gender == "nino") { gender = "nino" }
+                Chip("Niña", gender == "nina") { gender = "nina" }
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                androidx.compose.material3.TextButton(onClick = {
+                    cameraPreset = 0
+                    viewer?.resetCamera()
+                }) { Text("Centrar") }
+            }
+        } else {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Text(if (gender == "nino") "Maniquí niño" else "Maniquí niña", fontSize = 13.sp, color = MaterialTheme.colorScheme.secondary)
+                androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                androidx.compose.material3.TextButton(onClick = { cameraPreset = 0; viewer?.resetCamera() }) { Text("Centrar") }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            Chip("Frente", cameraPreset == 0) { cameraPreset = 0; viewer?.setPreset(0) }
+            Chip("Perfil", cameraPreset == 1) { cameraPreset = 1; viewer?.setPreset(1) }
+            Chip("Espalda", cameraPreset == 2) { cameraPreset = 2; viewer?.setPreset(2) }
         }
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -375,9 +416,25 @@ fun Mannequin3DPanel(store: AppStore) {
             color = MaterialTheme.colorScheme.onSurface
         )
         Text(
-            "Base anatómica neutra para visualizar prendas. Las medidas personalizadas de la tabla todavía no regeneran la malla 3D automáticamente.",
+            "Malla anatómica neutra por talla. Las medidas personalizadas de la tabla no modifican automáticamente esta geometría; úsala como referencia visual, no como patrón corporal certificado.",
             fontSize = 10.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+
+@Composable
+fun Mannequin3DPreview(store: AppStore, gender: String, size: String, modifier: Modifier = Modifier) {
+    val asset = "mannequin3d/${gender}_talla_${size}.obj"
+    var viewer by remember(gender) { mutableStateOf<Mannequin3DView?>(null) }
+    DisposableEffect(viewer) {
+        val activeViewer = viewer
+        onDispose { activeViewer?.onPause() }
+    }
+    AndroidView(
+        modifier = modifier,
+        factory = { context -> Mannequin3DView(context).also { viewer = it; it.setModel(asset) } },
+        update = { view -> viewer = view; view.setModel(asset) }
+    )
 }

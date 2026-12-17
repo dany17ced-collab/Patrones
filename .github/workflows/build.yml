@@ -15,6 +15,9 @@ jobs:
       - name: Checkout código
         uses: actions/checkout@v4
 
+      - name: Validar mallas 3D infantiles
+        run: python3 tools/validate_mannequins.py
+
       - name: Configurar JDK 17
         uses: actions/setup-java@v4
         with:

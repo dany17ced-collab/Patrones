@@ -45,8 +45,7 @@ fun TablesScreen(store: AppStore) {
             sel = selKey,
             valueText = fmtLen(mmSel, cm) + " " + unitName(cm),
             dark = store.dark,
-            modifier = Modifier.fillMaxWidth().height(250.dp),
-            cm = cm
+            modifier = Modifier.fillMaxWidth().height(250.dp)
         )
     }
     Column(
